@@ -2235,7 +2235,9 @@ button {
 .next-btn {
   position: fixed;
   bottom: 26px;
-  left: calc(50% + var(--shift) + 100px);
+  /* Ліворуч від крапок: праворуч — «Почати проєкт», там тісно. */
+  left: calc(50% + var(--shift) - 98px);
+  transform: translateX(-100%);
   z-index: 30;
   display: flex;
   align-items: center;
@@ -2251,7 +2253,7 @@ button {
   cursor: pointer;
   transition: border-color 0.25s, background 0.25s, opacity 0.9s 0.3s;
 }
-.next-btn span {
+.next-btn .nb-to {
   color: var(--t-40);
   letter-spacing: 0.08em;
 }
@@ -2261,12 +2263,27 @@ button {
   background: rgba(255, 90, 60, 0.12);
   outline: none;
 }
-.next-btn:hover span,
-.next-btn:focus-visible span {
+.next-btn:hover .nb-to,
+.next-btn:focus-visible .nb-to {
   color: var(--accent);
+}
+@media (max-width: 1279px) {
+  .next-btn .nb-to {
+    display: none;
+  }
+}
+/* Вузький десктоп: лише стрілка, щоб не зачепити телеметрію ліворуч. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .next-btn .nb-label {
+    display: none;
+  }
+  .next-btn {
+    padding: 7px 11px;
+  }
 }
 @media (max-width: 767px) {
   .next-btn {
+    transform: none;
     left: auto;
     right: 12px;
     bottom: calc(74px + env(safe-area-inset-bottom));

@@ -27,7 +27,8 @@ export class Engine {
     // Еталон яскравості: попередня версія (262 144 / 65 536 частинок) — більше частинок = тонші й тьмяніші.
     this.nRef = mobile ? 65536 : 262144;
     this.sizeK = Math.min(1.25, Math.max(0.8, Math.pow(this.nRef / this.N, 0.25)));
-    this.cacheMax = this.N > 600000 ? 10 : 16;
+    // Кожна форма на мільйонах частинок — десятки МБ відеопам'яті: тримаємо менше.
+    this.cacheMax = this.N > 5e6 ? 4 : this.N > 1.5e6 ? 8 : this.N > 600000 ? 10 : 16;
     this.quality = 0;
     this.drawFrac = 1;
     this.lowFps = 0;
@@ -192,7 +193,8 @@ export class Engine {
       ref[k * 2] = ((i % S) + 0.5) / S;
       ref[k * 2 + 1] = (Math.floor(i / S) + 0.5) / S;
     }
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.N * 3), 3));
+    // Позиції беруться з текстури; атрибут — лише лічильник вершин (1 float замість 3 — мінус десятки МБ).
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.N), 1));
     geo.setAttribute('ref', new THREE.BufferAttribute(ref, 2));
     this.pointsMat = new THREE.ShaderMaterial({
       vertexShader: pointsVertex,
@@ -461,6 +463,8 @@ export class Engine {
     if (p.boxSig !== this.boxSig()) return p.reject(new Error('stale'));
     const tex = new THREE.DataTexture(data, this.size, this.size, THREE.RGBAFormat, THREE.FloatType);
     tex.needsUpdate = true;
+    // На великих полях копія в пам'яті JS не потрібна після завантаження у відеокарту.
+    if (this.N > 1.5e6) tex.onUpdate = () => { tex.image.data = null; };
     this.cache.set(key, tex);
     // LRU: на мільйоні частинок кожна форма — 16 МБ відеопам'яті.
     while (this.cache.size > this.cacheMax) {
@@ -659,22 +663,40 @@ export class Engine {
     if (!this.renderer) return [];
     const S = this.size;
     let src = null;
+    let rows = null; // які рядки текстури прочитано (на великих полях — кілька смуг)
     if (this.support.float) {
       const rt = this.gpu.getCurrentRenderTarget(this.posVar);
-      src = new Float32Array(S * S * 4);
       try {
-        this.renderer.readRenderTargetPixels(rt, 0, 0, S, S, src);
+        if (this.N <= 1.1e6) {
+          src = new Float32Array(S * S * 4);
+          this.renderer.readRenderTargetPixels(rt, 0, 0, S, S, src);
+        } else {
+          // Мільйони точок: читаємо 8 смуг по всій текстурі (~150 тис. частинок), а не все поле.
+          const strips = 8, h = Math.max(1, Math.floor(150000 / (S * strips)));
+          src = new Float32Array(S * S * 4);
+          rows = [];
+          const buf = new Float32Array(S * h * 4);
+          for (let k = 0; k < strips; k++) {
+            const y0 = Math.min(S - h, Math.floor(((k + 0.5) * S) / strips));
+            this.renderer.readRenderTargetPixels(rt, 0, y0, S, h, buf);
+            src.set(buf, y0 * S * 4);
+            rows.push([y0, y0 + h]);
+          }
+        }
       } catch {
         src = null;
+        rows = null;
       }
     }
     if (!src) src = this.U.uTarget.value.image.data;
+    if (!src) return [];
     const v = new THREE.Vector3();
     const W = this.projector.W, H = this.projector.H;
     const best = [];
     const R2 = 220 * 220;
-    const stride = Math.max(1, Math.round(this.N / 140000));
-    for (let i = 0; i < this.N; i += stride) {
+    const stride = rows ? 1 : Math.max(1, Math.round(this.N / 140000));
+    const ranges = rows ? rows.map(([a, b]) => [a * S, b * S]) : [[0, this.N]];
+    for (const [i0, i1] of ranges) for (let i = i0; i < i1; i += stride) {
       v.set(src[i * 4], src[i * 4 + 1], src[i * 4 + 2]).project(this.camera);
       const px = ((v.x + 1) / 2) * W, py = ((1 - v.y) / 2) * H;
       const d = (px - sx) ** 2 + (py - sy) ** 2;

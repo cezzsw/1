@@ -261,7 +261,7 @@ export function NextButton({ T, scene, go, query }) {
   const n = scene + 1;
   return (
     <button type="button" className="next-btn mono" data-ui onClick={() => go(n)} aria-label={`${T.ui.next}: ${pad(n + 1)} ${T.scenes[n].name}`}>
-      {T.ui.next} → <span>{pad(n + 1)} {T.scenes[n].name}</span>
+      <span className="nb-label">{T.ui.next}</span> → <span className="nb-to">{pad(n + 1)} {T.scenes[n].name}</span>
     </button>
   );
 }

@@ -22,16 +22,17 @@ export function isMobileDevice() {
 }
 
 // Скільки частинок потягне пристрій: сторона квадратної текстури (N = side²).
-// ?particles=512 у адресі — ручне перевизначення.
+// ?particles=512 у адресі — ручне перевизначення (до 3200 → 10 240 000 частинок, для потужних відеокарт).
 export function particleSide(mobile, support) {
   const q = Number(new URLSearchParams(window.location.search).get('particles'));
-  if (q >= 64 && q <= 2048) return Math.round(q);
+  if (q >= 64 && q <= 3200) return Math.round(q);
   const hc = navigator.hardwareConcurrency || 4;
   const mem = navigator.deviceMemory || 4;
   const gpu = (support && support.gpu || '').toLowerCase();
   if (/swiftshader|llvmpipe|software|microsoft basic/.test(gpu)) return mobile ? 192 : 256;
-  if (mobile) return hc >= 8 && mem >= 6 ? 384 : hc >= 6 ? 320 : 256;
+  if (mobile) return hc >= 8 && mem >= 8 ? 512 : hc >= 8 && mem >= 6 ? 384 : hc >= 6 ? 320 : 256;
   if (/intel|uhd|iris|mali|adreno/.test(gpu)) return 640;
-  if (/nvidia|geforce|rtx|gtx|radeon|amd|apple m|apple gpu/.test(gpu)) return 1024;
+  if (/rtx|radeon rx [67]\d{3}|radeon pro|apple m[2-9]|gtx 10[78]0|gtx 16\d0/.test(gpu)) return 2048;
+  if (/nvidia|geforce|gtx|radeon|amd|apple m|apple gpu/.test(gpu)) return 1448;
   return hc >= 8 ? 768 : 640;
 }

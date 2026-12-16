@@ -440,7 +440,10 @@ export function anatomyLayout(box) {
       const s = spine(t);
       tags.push({ to: { x: s[0] + 0.06, y: s[1] }, at: { x: s[0] + 0.7 + k * 0.12, y: s[1] + 0.04 }, side: 'right' });
     });
-    const ln = lonely.reduce((a, n) => (n.y + Math.abs(n.x + 3) * 0.2 < a.y + Math.abs(a.x + 3) * 0.2 ? n : a), lonely[0]);
+    // Широкий екран — нижній лівий нейрон; вузький — найвищий (фраза й кнопка там унизу).
+    const ln = wide
+      ? lonely.reduce((a, n) => (n.y + Math.abs(n.x + 3) * 0.2 < a.y + Math.abs(a.x + 3) * 0.2 ? n : a), lonely[0])
+      : lonely.reduce((a, n) => (n.y > a.y ? n : a), lonely[0]);
     return {
       B, R, H, spine, fibers, lonely, tags,
       left: { x: ln.x, y: ln.y },
