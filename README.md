@@ -14,6 +14,13 @@ npm run preview  # перегляд зібраної версії
 
 `dist/` — статичний сайт, можна викласти на будь-який хостинг (Netlify, Vercel, GitHub Pages, Cloudflare Pages).
 
+## Публікація
+
+Кожен пуш у `main` автоматично збирає сайт і викладає його на GitHub Pages (`.github/workflows/deploy.yml`):
+https://cezzsw.github.io/1/
+
+Одноразово: Settings → Pages → Source: **GitHub Actions**.
+
 ## Що заповнити
 
 - `src/content.js` — усе в `[квадратних дужках]`: назва студії, ціни, терміни, стек, кейси, умови підтримки.
