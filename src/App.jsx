@@ -5,7 +5,7 @@ import { webglSupport, isMobileDevice } from './engine/support.js';
 import { Hud } from './components/Hud.jsx';
 import { sound } from './engine/audio.js';
 import { quantum } from './components/text.jsx';
-import { Panel, Telemetry, CtaHist, TopIcons, SceneDots, MobileBar } from './components/Chrome.jsx';
+import { Panel, Telemetry, CtaHist, TopIcons, SceneDots, NextButton, MobileBar } from './components/Chrome.jsx';
 import { Scenes } from './components/Scenes.jsx';
 import { DetailPanel, Tooltip, Loader, TemplateOverlay, FreezeLayer, QueryAnswer } from './components/Overlays.jsx';
 import { FallbackCanvas } from './components/Fallback.jsx';
@@ -561,6 +561,7 @@ export default function App() {
       <CtaHist T={T} go={go} energyRef={energyRef} />
       <TopIcons T={T} lang={lang} setLang={setLang} soundOn={soundOn} setSoundOn={setSoundOn} calm={calm} setCalm={setCalm} />
       <SceneDots T={T} scene={scene} go={go} />
+      <NextButton T={T} scene={scene} go={go} query={query} />
       <MobileBar T={T} scene={scene} go={go} openPanel={() => { setMobileOpen(true); touchPanel(); }} />
       {mode === 'fallback' && loaded ? <p className="fallback-note mono">{T.ui.noWebgl}</p> : null}
 

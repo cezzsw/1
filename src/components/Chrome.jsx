@@ -255,6 +255,17 @@ export function SceneDots({ T, scene, go }) {
   );
 }
 
+// «Далі →» на сценах 03–07: веде на наступну форму (на 01 і 02 — свої кнопки, 08 — остання).
+export function NextButton({ T, scene, go, query }) {
+  if (query || scene < 2 || scene > 6) return null;
+  const n = scene + 1;
+  return (
+    <button type="button" className="next-btn mono" data-ui onClick={() => go(n)} aria-label={`${T.ui.next}: ${pad(n + 1)} ${T.scenes[n].name}`}>
+      {T.ui.next} → <span>{pad(n + 1)} {T.scenes[n].name}</span>
+    </button>
+  );
+}
+
 export function MobileBar({ T, scene, go, openPanel }) {
   return (
     <div className="mobile-bar" data-ui>

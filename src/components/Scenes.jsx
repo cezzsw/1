@@ -127,8 +127,16 @@ function Singularity({ T, active, go, onDive, box, project, engineRef, mobile })
   );
 }
 
-function Manifesto({ T, active, project, L, idx, setIdx }) {
+function Manifesto({ T, active, project, L, idx, setIdx, go }) {
   const s = T.scenes[1];
+  const last = idx >= s.thoughts.length - 1;
+  // Повертаючись на сцену, починаємо з першої фрази.
+  useEffect(() => {
+    if (!active) {
+      const t = setTimeout(() => setIdx(0), 900);
+      return () => clearTimeout(t);
+    }
+  }, [active, setIdx]);
   return (
     <Scene i={1} active={active} T={T}>
       <div className="thought-wrap is-side">
@@ -137,8 +145,8 @@ function Manifesto({ T, active, project, L, idx, setIdx }) {
         </p>
         <div className="btn-row">
           <span className="mono counter">{pad(idx + 1)} / {pad(s.thoughts.length)}</span>
-          <button type="button" className="btn" data-ui onClick={() => setIdx((idx + 1) % s.thoughts.length)}>
-            {T.ui.next} →
+          <button type="button" className="btn" data-ui onClick={() => (last ? go(2) : setIdx(idx + 1))}>
+            {last ? `${T.ui.next}: ${T.scenes[2].name}` : T.ui.next} →
           </button>
         </div>
       </div>
@@ -507,7 +515,7 @@ export function Scenes(p) {
   return (
     <div className={`scenes ${p.labelsOn ? '' : 'labels-off'}`}>
       <Singularity T={T} active={on(0)} go={p.go} onDive={p.onDive} box={p.box} project={p.project} engineRef={p.engineRef} mobile={p.mobile} />
-      <Manifesto T={T} active={on(1)} project={p.project} L={layouts[1]} idx={p.manifestoIdx} setIdx={p.setManifestoIdx} />
+      <Manifesto T={T} active={on(1)} project={p.project} L={layouts[1]} idx={p.manifestoIdx} setIdx={p.setManifestoIdx} go={p.go} />
       <Services T={T} active={on(2)} project={p.project} L={layouts[2]} hover={scene === 2 ? p.hover : -1} setHover={p.setHover} openDetail={p.openDetail} />
       <Process T={T} active={on(3)} project={p.project} L={layouts[3]} hover={scene === 3 ? p.hover : -1} setHover={p.setHover} openDetail={p.openDetail} mobile={p.mobile} />
       <Cases T={T} active={on(4)} project={p.project} L={layouts[4]} hover={scene === 4 ? p.hover : -1} setHover={p.setHover} openDetail={p.openDetail} mode={p.caseMode} setMode={p.setCaseMode} ppu={p.ppu} />

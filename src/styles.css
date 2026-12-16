@@ -1575,6 +1575,7 @@ button {
 .is-template .telemetry,
 .is-template .cta-wrap,
 .is-template .dots,
+.is-template .next-btn,
 .is-template .frame-bar,
 .is-template .scene-head {
   opacity: 0;
@@ -1648,6 +1649,7 @@ button {
 .is-loading .cta-wrap,
 .is-loading .top-icons,
 .is-loading .dots,
+.is-loading .next-btn,
 .is-loading .stage,
 .is-loading .frame-bar,
 .is-loading .mobile-bar {
@@ -2227,4 +2229,47 @@ button {
 }
 @media (prefers-reduced-motion: reduce) {
   .hud-scan, .hud-ring--dash { animation: none; }
+}
+
+/* ---------- «Далі →» на сценах 03–07 ---------- */
+.next-btn {
+  position: fixed;
+  bottom: 26px;
+  left: calc(50% + var(--shift) + 100px);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.25s, background 0.25s, opacity 0.9s 0.3s;
+}
+.next-btn span {
+  color: var(--t-40);
+  letter-spacing: 0.08em;
+}
+.next-btn:hover,
+.next-btn:focus-visible {
+  border-color: var(--accent);
+  background: rgba(255, 90, 60, 0.12);
+  outline: none;
+}
+.next-btn:hover span,
+.next-btn:focus-visible span {
+  color: var(--accent);
+}
+@media (max-width: 767px) {
+  .next-btn {
+    left: auto;
+    right: 12px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    padding: 8px 12px;
+  }
 }
