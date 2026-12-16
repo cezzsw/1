@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONTENT, SCENE_KEYS, CASES, TECHS, STUDIO } from './content.js';
-import { Projector, getBox, getLayout, hitTest, sceneLinks, sceneAxons, serviceAccent, fanLines, entangledLines, ID } from './engine/shapes.js';
+import { Projector, getBox, getLayout, hitTest, sceneLinks, sceneAxons, serviceAccent, rootLines, entangledLines, ID } from './engine/shapes.js';
 import { webglSupport, isMobileDevice } from './engine/support.js';
 import { Hud } from './components/Hud.jsx';
 import { sound } from './engine/audio.js';
@@ -246,7 +246,7 @@ export default function App() {
     if (!eng) return;
     eng.setHighlight(highlight);
     if (hover >= 0 && !query && scene === 2) eng.setAccent(serviceAccent(box, hover), 'amber');
-    else if (hover >= 0 && !query && scene === 3) eng.setAccent(fanLines(layouts[3], hover), 'rainbow');
+    else if (hover >= 0 && !query && scene === 3) eng.setAccent(rootLines(layouts[3], hover), 'roots');
     else if (hover >= 0 && !query && scene === 4) eng.setAccent(entangledLines(layouts[4], hover), 'amber');
     else eng.setAccent(null);
   }, [highlight, hover, scene, query, layouts, box, engineReady]);

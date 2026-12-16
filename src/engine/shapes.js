@@ -505,23 +505,67 @@ export function tracksLayout(box) {
   return { cols, curves, dx, yTop, yBot };
 }
 
-export function fanLines(layout, k) {
-  // Віяло з верхнього вузла етапу до основ усіх колонок (кілька пасм на кожну).
-  const out = [];
-  const a = layout.cols[k].nodes[0];
+// Коріння етапу: стрижневий корінь вниз по колонці, бічні корені розходяться вшир і діляться
+// до тонких корінців. Кожна гілка знає свій порядок (depth) і відрізок шляху від вузла (t0..t1) —
+// щоб рости від вузла вниз безперервно, як справжнє коріння.
+export function rootLines(layout, k) {
   const rng = makeRng(900 + k);
-  layout.cols.forEach((col) => {
-    for (let s = 0; s < 4; s++) {
-      const b = { x: col.x + (rng() - 0.5) * 0.08, y: layout.yBot };
-      const c1 = [a.x + (rng() - 0.5) * 0.4, a.y - (a.y - b.y) * (0.35 + rng() * 0.2)];
-      const c2 = [b.x + (a.x - b.x) * (0.15 + rng() * 0.2), b.y + (a.y - b.y) * 0.25];
-      out.push(polyBezier([a.x, a.y], c1, c2, [b.x, b.y], 32));
+  const a = layout.cols[k].nodes[0];
+  const yBot = layout.yBot;
+  const H = a.y - yBot;
+  const maxLen = H * 1.9;
+  const xMin = layout.cols[0].x - layout.dx * 0.6, xMax = layout.cols[5].x + layout.dx * 0.6;
+  const out = [];
+  let budget = 320;
+  const grow = (x, y, ang, len, depth, s0) => {
+    if (budget-- <= 0) return;
+    const step = 0.045;
+    const n = Math.max(3, Math.round(len / step));
+    const gravity = depth === 0 ? 0.09 : 0.014 + depth * 0.007;
+    const pts = [[x, y]];
+    const kids = [];
+    let s = s0;
+    for (let i = 0; i < n; i++) {
+      ang += (rng() - 0.5) * (0.28 + depth * 0.1);
+      ang += (-Math.PI / 2 - ang) * gravity;
+      x += Math.cos(ang) * step;
+      y += Math.sin(ang) * step;
+      s += step;
+      if (y <= yBot || x < xMin || x > xMax) {
+        pts.push([Math.min(xMax, Math.max(xMin, x)), Math.max(yBot, y)]);
+        break;
+      }
+      pts.push([x, y]);
+      const p = depth === 0 ? 0.17 : 0.12 - depth * 0.02;
+      if (depth < 4 && i > 1 && rng() < p) {
+        const side = rng() < 0.5 ? -1 : 1;
+        const spread = depth === 0 ? 0.75 + rng() * 0.6 : 0.4 + rng() * 0.5;
+        kids.push({ x, y, ang: ang + side * spread, len: len * (depth === 0 ? 0.7 + rng() * 0.45 : 0.42 + rng() * 0.3) * (1 - (i / n) * 0.4), s });
+      }
     }
-  });
+    pts.depth = depth;
+    pts.t0 = s0 / maxLen;
+    pts.t1 = s / maxLen;
+    out.push(pts);
+    // Товщина: стрижень і перші корені — кілька пасм поруч.
+    const strands = depth === 0 ? 4 : depth === 1 ? 3 : depth === 2 ? 2 : 1;
+    for (let j = 1; j < strands; j++) {
+      const off = j * 0.009 * (j % 2 ? 1 : -1);
+      const copy = pts.map((q) => [q[0] + off, q[1]]);
+      copy.depth = depth;
+      copy.t0 = pts.t0;
+      copy.t1 = pts.t1;
+      copy.dim = 0.55;
+      out.push(copy);
+    }
+    kids.forEach((c) => grow(c.x, c.y, c.ang, c.len, depth + 1, c.s));
+  };
+  grow(a.x, a.y, -Math.PI / 2, H, 0, 0);
+  const tMax = Math.max(...out.map((p) => p.t1)) || 1;
+  out.forEach((p) => { p.t0 /= tMax; p.t1 /= tMax; });
   return out;
 }
 
-// Кейси — галактика нейронів: кожен проєкт — кластер, між ними аксони, довкола — дрібні нейрони.
 export function casesLayout(box, mode = 'grid') {
   return cached(`cases:${mode}:${bsig(box)}`, () => buildCases(box, mode));
 }

@@ -383,11 +383,13 @@ export class Engine {
   buildLines(layer, polylines, colorFn) {
     const pos = [], t = [], col = [];
     polylines.forEach((pl, pi) => {
+      // t0..t1 — частка спільного шляху (коріння росте від вузла безперервно); за замовчуванням 0..1.
+      const t0 = pl.t0 ?? 0, t1 = pl.t1 ?? 1;
       for (let i = 0; i < pl.length - 1; i++) {
-        const c0 = colorFn(pi, i / (pl.length - 1), polylines.length);
-        const c1 = colorFn(pi, (i + 1) / (pl.length - 1), polylines.length);
+        const c0 = colorFn(pi, i / (pl.length - 1), polylines.length, pl);
+        const c1 = colorFn(pi, (i + 1) / (pl.length - 1), polylines.length, pl);
         pos.push(pl[i][0], pl[i][1], 0.02, pl[i + 1][0], pl[i + 1][1], 0.02);
-        t.push(i / (pl.length - 1), (i + 1) / (pl.length - 1));
+        t.push(t0 + (t1 - t0) * (i / (pl.length - 1)), t0 + (t1 - t0) * ((i + 1) / (pl.length - 1)));
         col.push(...c0, ...c1);
       }
     });
@@ -423,7 +425,7 @@ export class Engine {
   }
 
   // Акцентні лінії: веселкове віяло або світні нитки заплутаності.
-  setAccent(polylines, mode = 'rainbow') {
+  setAccent(polylines, mode = 'amber') {
     if (!this.renderer) return;
     const u = this.accent.mat.uniforms;
     if (!polylines || !polylines.length) {
@@ -431,12 +433,23 @@ export class Engine {
       this.dirty = true;
       return;
     }
-    this.buildLines(this.accent, polylines, (pi, t, n) => (mode === 'rainbow' ? hsv((pi / n) * 0.85, 0.9, 1.0) : [1.0, 0.62 + t * 0.2, 0.3]));
+    const color = (pi, t, n, pl) => {
+      if (mode === 'rainbow') return hsv((pi / n) * 0.85, 0.9, 1.0);
+      if (mode === 'roots') {
+        // Від білого золота біля вузла — до міді й темного жару на кінчиках корінців.
+        const d = pl.depth || 0;
+        const k = (1.9 * (pl.dim || 1)) / (1 + d * 0.32);
+        const g = Math.max(0, 1 - d * 0.2);
+        return [1.0 * k, (0.5 + 0.4 * g) * k, (0.18 + 0.34 * g * g) * k];
+      }
+      return [1.0, 0.62 + t * 0.2, 0.3];
+    };
+    this.buildLines(this.accent, polylines, color);
     u.uGrow.value = this.calm ? 1 : 0;
     gsap.killTweensOf(u.uGrow);
     gsap.killTweensOf(u.uOpacity);
-    u.uOpacity.value = mode === 'rainbow' ? 0.9 : 0.8;
-    if (!this.calm) gsap.to(u.uGrow, { value: 1, duration: 0.7, ease: 'power3.out' });
+    u.uOpacity.value = mode === 'rainbow' ? 0.9 : mode === 'roots' ? 1 : 0.8;
+    if (!this.calm) gsap.to(u.uGrow, { value: 1, duration: mode === 'roots' ? 1.3 : 0.7, ease: mode === 'roots' ? 'power2.out' : 'power3.out' });
     this.dirty = true;
   }
 
