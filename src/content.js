@@ -73,7 +73,7 @@ const uk = {
     },
     {
       name: 'Маніфест',
-      insight: 'Ліворуч — розсіяний шум звичайних сайтів. Праворуч — щільність, яку неможливо не помітити.',
+      insight: 'Ліворуч — поодинокі згасаючі нейрони звичайних сайтів. Праворуч — мозок, де кожен імпульс запускає дію.',
       thoughts: [
         'Сайт — це не сторінка. Це система, що живе.',
         'Поки ви дивитесь — він змінюється.',
@@ -81,6 +81,7 @@ const uk = {
         'Зрозуміти з першого погляду неможливо. Забути — теж.',
       ],
       left: 'звичайні сайти',
+      nodes: ['Ідея', 'Сенс', 'Дизайн', 'Анімація', 'Код', '3D / WebGL', 'Швидкість', 'SEO', 'Адаптив', 'AI', 'Аналітика', 'Підтримка'],
       right: 'ваш сайт',
     },
     {
@@ -136,8 +137,8 @@ const uk = {
     },
     {
       name: 'Кейси',
-      insight: 'Одна клітинка — один проєкт. Перегрупуйте поле фільтрами й дивіться, як воно перетікає.',
-      thoughts: ['Кожна клітинка — окремий всесвіт.'],
+      insight: 'Один нейрон — один проєкт. Перегрупуйте мережу фільтрами й дивіться, як вона перебудовується.',
+      thoughts: ['Кожен нейрон — окремий всесвіт.'],
       filters: { grid: 'усі', industry: 'за галуззю', year: 'за роком', type: 'за типом' },
       industries: ['[Галузь A]', '[Галузь B]', '[Галузь C]', '[Галузь D]'],
       years: ['[Рік 1]', '[Рік 2]', '[Рік 3]'],
@@ -256,7 +257,7 @@ const en = {
     },
     {
       name: 'Manifesto',
-      insight: 'On the left — the scattered noise of ordinary sites. On the right — density impossible to miss.',
+      insight: 'On the left — lonely, fading neurons of ordinary sites. On the right — a brain where every impulse triggers an action.',
       thoughts: [
         'A website is not a page. It is a living system.',
         'While you watch — it changes.',
@@ -264,6 +265,7 @@ const en = {
         'Impossible to grasp at first glance. Impossible to forget, too.',
       ],
       left: 'ordinary sites',
+      nodes: ['Idea', 'Meaning', 'Design', 'Motion', 'Code', '3D / WebGL', 'Speed', 'SEO', 'Responsive', 'AI', 'Analytics', 'Support'],
       right: 'your site',
     },
     {
@@ -295,8 +297,8 @@ const en = {
     },
     {
       name: 'Cases',
-      insight: 'One cell — one project. Regroup the field with filters and watch it flow.',
-      thoughts: ['Every cell is a universe of its own.'],
+      insight: 'One neuron — one project. Regroup the network with filters and watch it rewire.',
+      thoughts: ['Every neuron is a universe of its own.'],
       filters: { grid: 'all', industry: 'by industry', year: 'by year', type: 'by type' },
       industries: ['[Industry A]', '[Industry B]', '[Industry C]', '[Industry D]'],
       years: ['[Year 1]', '[Year 2]', '[Year 3]'],

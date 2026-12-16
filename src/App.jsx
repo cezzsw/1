@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONTENT, SCENE_KEYS, CASES, TECHS, STUDIO } from './content.js';
-import { Projector, getBox, getLayout, hitTest, sceneLinks, fanLines, entangledLines, ID } from './engine/shapes.js';
+import { Projector, getBox, getLayout, hitTest, sceneLinks, sceneAxons, fanLines, entangledLines, ID } from './engine/shapes.js';
 import { webglSupport, isMobileDevice } from './engine/support.js';
 import { sound } from './engine/audio.js';
 import { quantum } from './components/text.jsx';
@@ -210,6 +210,11 @@ export default function App() {
 
   useEffect(() => {
     engineRef.current?.setLinks(query ? [] : sceneLinks(scene, box, caseMode));
+  }, [scene, box, caseMode, query, engineReady]);
+
+  // Світні аксони з імпульсами — завжди видимі (не залежать від перемикача «Зв'язки»).
+  useEffect(() => {
+    engineRef.current?.setAxons(query ? null : sceneAxons(scene, box, caseMode));
   }, [scene, box, caseMode, query, engineReady]);
 
   useEffect(() => {

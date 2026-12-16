@@ -131,7 +131,7 @@ function Manifesto({ T, active, project, L, idx, setIdx }) {
   const s = T.scenes[1];
   return (
     <Scene i={1} active={active} T={T}>
-      <div className="thought-wrap is-center">
+      <div className="thought-wrap is-side">
         <p className="thought" aria-live="polite">
           <DecodeText text={s.thoughts[idx]} active={active} />
         </p>
@@ -143,8 +143,24 @@ function Manifesto({ T, active, project, L, idx, setIdx }) {
         </div>
       </div>
       <div className="labels">
+        {/* Виноски, що впираються в мозок і в нервовий стовбур. */}
+        <svg className="leaders" aria-hidden="true">
+          {L.tags.map((t, k) => {
+            const [x1, y1] = project(t.at.x, t.at.y);
+            const [x2, y2] = project(t.to.x, t.to.y);
+            return <line key={k} className={k >= 6 ? 'is-minor' : ''} x1={x1} y1={y1} x2={x2} y2={y2} />;
+          })}
+        </svg>
+        {L.tags.map((t, k) => {
+          const [x, y] = project(t.at.x, t.at.y);
+          return (
+            <span key={k} className={`neuro-tag mono uncertain ${t.side === 'left' ? 'is-left' : ''} ${k >= 6 ? 'is-minor' : ''}`} style={{ left: x, top: y }} aria-hidden="true">
+              {s.nodes[k % s.nodes.length]}
+            </span>
+          );
+        })}
         <Callout pos={project(L.left.x, L.left.y)} text={s.left} interactive={false} />
-        <Callout pos={project(L.cx + L.sx * 0.6, L.cy + L.sy * 2.1)} text={s.right} interactive={false} className="is-hot" />
+        <Callout pos={project(L.right.x, L.right.y)} text={s.right} interactive={false} className="is-hot" />
       </div>
     </Scene>
   );
@@ -261,7 +277,6 @@ function Cases({ T, active, project, L, hover, setHover, openDetail, mode, setMo
   const s = T.scenes[4];
   const svc = T.scenes[2].items;
   const groupName = (key) => (mode === 'industry' ? s.industries[key] : mode === 'year' ? s.years[key] : svc[key]?.name);
-  const size = L.s * ppu;
   return (
     <Scene i={4} active={active} T={T}>
       <div className="thought-wrap is-top">
@@ -271,14 +286,16 @@ function Cases({ T, active, project, L, hover, setHover, openDetail, mode, setMo
       </div>
       <div className="labels">
         {CASES.map((c, i) => {
-          const [x, y] = project(L.cells[i].x, L.cells[i].y);
+          const cell = L.cells[i];
+          const [x, y] = project(cell.x, cell.y);
+          const size = Math.max(28, cell.r * 2.3 * ppu);
           const entangled = hover >= 0 && hover !== i && CASES[hover].type === c.type;
           return (
             <button
               key={i}
               type="button"
               data-ui
-              className={`cell-btn ${hover === i ? 'is-active' : ''} ${entangled ? 'is-entangled' : ''}`}
+              className={`cell-btn ${cell.flip ? 'is-flip' : ''} ${hover === i ? 'is-active' : ''} ${entangled ? 'is-entangled' : ''}`}
               style={{ left: x, top: y, width: size, height: size }}
               onMouseEnter={() => setHover(i)}
               onMouseLeave={() => setHover(-1)}
@@ -286,8 +303,10 @@ function Cases({ T, active, project, L, hover, setHover, openDetail, mode, setMo
               onBlur={() => setHover(-1)}
               onClick={() => openDetail('case', i)}
             >
-              <span className="cell-name mono">[{T.ui.project} {pad(i + 1)}]</span>
-              <span className="cell-meta mono">{svc[c.type].name}</span>
+              <span className="cell-tag mono">
+                <span className="cell-name">[{T.ui.project} {pad(i + 1)}]</span>
+                <span className="cell-meta"> · {svc[c.type].name}</span>
+              </span>
             </button>
           );
         })}

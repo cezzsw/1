@@ -61,7 +61,7 @@ vec3 curlNoise(vec3 p){
 const common = /* glsl */ `
 uniform sampler2D uTarget;
 uniform sampler2D uHL;
-uniform float uTime, uDelta, uChaos, uCalm, uFreeze, uRot, uBreath, uEnergy, uCollapse, uBurst, uReality, uMouseStr;
+uniform float uTime, uDelta, uChaos, uCalm, uFreeze, uRot, uBreath, uEnergy, uCollapse, uBurst, uReality, uMouseStr, uSpin;
 uniform vec3 uMouse;
 uniform vec4 uWave;
 uniform vec2 uChamber, uBox;
@@ -84,6 +84,12 @@ vec3 shapeTarget(vec2 uv, vec4 T, float id){
     vec2 c = uChamber;
     p.xy = c + (p.xy - c) * mix(1.45, 0.4, uEnergy);
     p.z *= mix(1.6, 0.4, uEnergy);
+  } else if (id == 54.0) {
+    // Мозок і нерви повільно повертаються навколо вертикальної осі (uChamber.x — вісь).
+    float c = cos(uSpin), s = sin(uSpin);
+    vec2 q = mat2(c, -s, s, c) * vec2(p.x - uChamber.x, p.z);
+    p.x = uChamber.x + q.x;
+    p.z = q.y;
   } else if (id == 53.0) {
     float r = length(p.xy);
     float a = atan(p.y, p.x) + (uTime * 0.09 + 0.35 * sin(uTime * 0.25) / (0.6 + r)) * (1.0 - uCalm);
@@ -247,6 +253,43 @@ void main(){
   float flow = 0.55 + 0.45 * sin((vT * 18.0 - uTime * 3.0) * uFlow);
   float head = smoothstep(uGrow - 0.15, uGrow, vT) * step(uGrow, 0.999);
   gl_FragColor = vec4(vC * uOpacity * (flow + head * 2.0), 1.0);
+}
+`;
+
+// Аксони: світні нитки, по яких біжать імпульси (від початку ламаної до кінця).
+export const axonVertex = /* glsl */ `
+attribute float t;
+attribute float s;
+attribute float seed;
+attribute vec3 color;
+varying float vT;
+varying float vS;
+varying float vSeed;
+varying vec3 vC;
+void main(){
+  vT = t;
+  vS = s;
+  vSeed = seed;
+  vC = color;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+export const axonFragment = /* glsl */ `
+uniform float uOpacity, uGrow, uTime, uReality, uBoost;
+varying float vT;
+varying float vS;
+varying float vSeed;
+varying vec3 vC;
+void main(){
+  if (vT > uGrow) discard;
+  float sp = 1.0 + uBoost * 1.5;
+  float p1 = pow(0.5 + 0.5 * sin(vS * 0.8 - uTime * 1.5 * sp + vSeed * 40.0), 48.0);
+  float p2 = pow(0.5 + 0.5 * sin(vS * 2.1 - uTime * 2.4 * sp + vSeed * 17.0), 90.0) * 0.55;
+  float head = smoothstep(uGrow - 0.1, uGrow, vT) * step(uGrow, 0.999);
+  vec3 spark = vec3(1.0, 0.86, 0.62) * (p1 + p2) * (1.6 + uBoost * 2.0) * max(length(vC), 0.22);
+  vec3 c = vC * (0.55 + head * 2.5 + uBoost * 0.6) + spark;
+  gl_FragColor = vec4(c * uOpacity * uReality, 1.0);
 }
 `;
 

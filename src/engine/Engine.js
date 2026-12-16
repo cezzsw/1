@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { GPUComputationRenderer } from 'three/examples/jsm/misc/GPUComputationRenderer.js';
 import gsap from 'gsap';
-import { velocityShader, positionShader, pointsVertex, pointsFragment, linesVertex, linesFragment, finalShader } from './shaders.js';
-import { generateTarget, wheelLayout, chamberLayout } from './shapes.js';
+import { velocityShader, positionShader, pointsVertex, pointsFragment, linesVertex, linesFragment, axonVertex, axonFragment, finalShader } from './shaders.js';
+import { generateTarget, wheelLayout, chamberLayout, anatomyLayout } from './shapes.js';
 
 const AMBER = [1.0, 0.5, 0.2];
 
@@ -115,6 +115,7 @@ export class Engine {
       uWave: { value: new THREE.Vector4(0, 0, 0, -100) },
       uChamber: { value: new THREE.Vector2(0, 0) },
       uBox: { value: new THREE.Vector2(10, 6) },
+      uSpin: { value: 0 },
     });
     Object.assign(this.velVar.material.uniforms, U);
     Object.assign(this.posVar.material.uniforms, U);
@@ -164,6 +165,10 @@ export class Engine {
     this.links = this.makeLineLayer(0.32, 1);
     this.accent = this.makeLineLayer(0, 0.4);
     this.linksVisible = false;
+    this.axons = this.makeAxonLayer();
+    this.axonSpin = null;
+    this.axonPivot = 0;
+    this.boost = { v: 0 };
 
     this.resize();
     progress(0.75);
@@ -212,6 +217,107 @@ export class Engine {
     obj.renderOrder = 2;
     this.scene.add(obj);
     return { obj, mat, base: opacity, target: 0 };
+  }
+
+  makeAxonLayer() {
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: axonVertex,
+      fragmentShader: axonFragment,
+      uniforms: { uOpacity: { value: 0 }, uGrow: { value: 1 }, uTime: this.U.uTime, uReality: this.U.uReality, uBoost: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const obj = new THREE.LineSegments(new THREE.BufferGeometry(), mat);
+    obj.frustumCulled = false;
+    obj.renderOrder = 1;
+    this.scene.add(obj);
+    return { obj, mat };
+  }
+
+  // Кожен аксон — дві нитки (основна й тонша поруч), з відстанню вздовж лінії для імпульсів.
+  buildAxons(items, pivotX) {
+    const pos = [], t = [], sArr = [], seed = [], col = [];
+    let rs = 7;
+    const rnd = () => ((rs = (rs * 16807) % 2147483647) / 2147483647);
+    items.forEach((it) => {
+      const P = it.pts;
+      if (!P || P.length < 2) return;
+      const h = it.heat ?? 0.7;
+      const k = 0.25 + h * 0.55;
+      const base = [(0.75 + 0.25 * h) * k, (0.3 + 0.52 * h) * k, (0.1 + 0.4 * h) * k];
+      const sd = rnd();
+      const S = [0];
+      for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], (P[i][2] ?? 0) - (P[i - 1][2] ?? 0)));
+      for (let strand = 0; strand < 2; strand++) {
+        const off = strand * 0.008;
+        const dim = strand ? 0.45 : 1;
+        for (let i = 0; i < P.length - 1; i++) {
+          for (const j of [i, i + 1]) {
+            const a = P[Math.max(0, j - 1)], b = P[Math.min(P.length - 1, j + 1)];
+            const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+            const bm = (it.b ? it.b[j] : 1) * dim;
+            pos.push(P[j][0] - pivotX - (dy / l) * off, P[j][1] + (dx / l) * off, (P[j][2] ?? 0) + 0.01);
+            t.push(j / (P.length - 1));
+            sArr.push(S[j]);
+            seed.push(sd);
+            col.push(base[0] * bm, base[1] * bm, base[2] * bm);
+          }
+        }
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('t', new THREE.Float32BufferAttribute(t, 1));
+    g.setAttribute('s', new THREE.Float32BufferAttribute(sArr, 1));
+    g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    this.axons.obj.geometry.dispose();
+    this.axons.obj.geometry = g;
+  }
+
+  // Аксони сцени: старі згасають, нові проростають від початку до кінця.
+  setAxons(spec) {
+    if (!this.renderer) return;
+    const u = this.axons.mat.uniforms;
+    const token = (this.axonToken = (this.axonToken || 0) + 1);
+    gsap.killTweensOf(u.uGrow);
+    gsap.to(u.uOpacity, {
+      value: 0, duration: 0.25, overwrite: true,
+      onComplete: () => {
+        if (token !== this.axonToken) return;
+        const items = spec?.items || [];
+        this.axonSpin = spec?.spin || null;
+        this.axonPivot = spec?.pivot || 0;
+        this.buildAxons(items, this.axonSpin === 'brain' ? this.axonPivot : 0);
+        this.applyAxonSpin();
+        this.dirty = true;
+        if (!items.length) return;
+        u.uGrow.value = this.calm ? 1 : 0;
+        if (!this.calm) gsap.to(u.uGrow, { value: 1, duration: 1.8, ease: 'power2.out', delay: 0.45 });
+        gsap.to(u.uOpacity, { value: this.mobile ? 0.8 : 1, duration: this.calm ? 0 : 0.6, delay: this.calm ? 0 : 0.45 });
+      },
+    });
+    this.dirty = true;
+  }
+
+  applyAxonSpin() {
+    const o = this.axons.obj;
+    const U = this.U;
+    if (this.axonSpin === 'eye') {
+      o.position.set(0, 0, 0);
+      o.rotation.set(0, 0, U.uRot.value);
+      o.scale.setScalar(1 + U.uBreath.value);
+    } else if (this.axonSpin === 'brain') {
+      o.position.set(this.axonPivot, 0, 0);
+      o.rotation.set(0, U.uSpin.value, 0);
+      o.scale.setScalar(1);
+    } else {
+      o.position.set(0, 0, 0);
+      o.rotation.set(0, 0, 0);
+      o.scale.setScalar(1);
+    }
   }
 
   buildLines(layer, polylines, colorFn) {
@@ -312,7 +418,10 @@ export class Engine {
   }
 
   applyCenters(key) {
-    if (key === 'scene:2') {
+    if (key === 'scene:1') {
+      const A = anatomyLayout(this.box);
+      this.U.uChamber.value.set(A.B.x, A.B.y);
+    } else if (key === 'scene:2') {
       const L = wheelLayout(this.box);
       this.U.uChamber.value.set(0, L.cy);
     } else if (key === 'scene:6') {
@@ -377,6 +486,10 @@ export class Engine {
     if (this.calm || !this.U) return;
     const [x, y] = this.projector.unproject(sx, sy);
     this.U.uWave.value.set(x, y, 0, this.time);
+    // Клік «запалює» мережу: імпульси біжать швидше й яскравіше.
+    gsap.killTweensOf(this.boost);
+    this.boost.v = 1;
+    gsap.to(this.boost, { v: 0, duration: 1.8, ease: 'power2.out' });
   }
 
   setHighlight(map) {
@@ -410,6 +523,11 @@ export class Engine {
       gsap.killTweensOf(this.chaos);
       this.chaos.v = 0;
       this.zoom = 1;
+      if (this.U) this.U.uSpin.value = 0;
+      if (this.axons) {
+        this.axons.mat.uniforms.uGrow.value = 1;
+        this.applyAxonSpin();
+      }
     }
     this.dirty = true;
   }
@@ -575,6 +693,9 @@ export class Engine {
     this.rot += dt * 0.035;
     U.uRot.value = this.rot;
     U.uBreath.value = Math.sin(this.time * 0.55) * 0.018;
+    U.uSpin.value = Math.sin(this.time * 0.16) * 0.6;
+    this.axons.mat.uniforms.uBoost.value = this.boost.v;
+    this.applyAxonSpin();
     U.uEnergy.value += (this.energyTarget - U.uEnergy.value) * (1 - Math.exp(-dt * 3));
     U.uReality.value += (this.realityTarget - U.uReality.value) * (1 - Math.exp(-dt * 5));
     U.uFreeze.value += (this.freezeTarget - U.uFreeze.value) * (1 - Math.exp(-dt * 12));
