@@ -1,0 +1,623 @@
+// Рушій всесвіту: GPGPU-частинки (ping-pong FBO), морфінг форм через curl noise, лінії зв'язків, постобробка.
+import * as THREE from 'three';
+import { GPUComputationRenderer } from 'three/examples/jsm/misc/GPUComputationRenderer.js';
+import gsap from 'gsap';
+import { velocityShader, positionShader, pointsVertex, pointsFragment, linesVertex, linesFragment, finalShader } from './shaders.js';
+import { generateTarget, wheelLayout, chamberLayout } from './shapes.js';
+
+const AMBER = [1.0, 0.5, 0.2];
+
+function hsv(h, s, v) {
+  const f = (n) => {
+    const k = (n + h * 6) % 6;
+    return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+  };
+  return [f(5), f(3), f(1)];
+}
+
+export class Engine {
+  constructor({ canvas, mobile, projector, support }) {
+    this.canvas = canvas;
+    this.mobile = mobile;
+    this.projector = projector;
+    this.support = support;
+    this.size = mobile ? 256 : 512;
+    this.N = this.size * this.size;
+    this.cache = new Map();
+    this.pending = new Map();
+    this.reqId = 0;
+    this.targetToken = 0;
+    this.currentKey = null;
+    this.box = null;
+    this.running = false;
+    this.calm = false;
+    this.dirty = true;
+    this.time = 0;
+    this.rot = 0;
+    this.zoom = 1;
+    this.fps = 60;
+    this.fpsAcc = 0;
+    this.fpsFrames = 0;
+    this.chaos = { v: 0 };
+    this.fx = { streak: 0, flash: 0, rainbow: 0, collapse: 0 };
+    this.energyTarget = 0.45;
+    this.realityTarget = 1;
+    this.freezeTarget = 0;
+    this.mouseTarget = new THREE.Vector3(999, 999, 0);
+    this.mouseScreen = [0.5, 0.5];
+    this.mouseStr = 0;
+    this.hlTarget = new Float32Array(64);
+    this.hlCur = new Float32Array(64);
+    this.lensTarget = 1;
+    this.listeners = new Set();
+    this.frame = this.frame.bind(this);
+    this.onVisibility = this.onVisibility.bind(this);
+  }
+
+  async init(progress = () => {}) {
+    // Кадр або 60 мс — у фоновій вкладці rAF заморожується, завантаження не має зависати.
+    const step = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 60); });
+    this.worker = new Worker(new URL('./shapes.worker.js', import.meta.url), { type: 'module' });
+    this.worker.onmessage = (e) => this.onWorker(e.data);
+
+    const dpr = Math.min(window.devicePixelRatio || 1, this.mobile ? 2 : 1.75);
+    this.dpr = dpr;
+    const renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(dpr);
+    renderer.setClearColor(0x000000, 1);
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.renderer = renderer;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(35, 1, 0.02, 400);
+    progress(0.5);
+    await step();
+
+    // --- GPGPU ---
+    const S = this.size;
+    const gpu = new GPUComputationRenderer(S, S, renderer);
+    if (!this.support.float) gpu.setDataType(THREE.HalfFloatType);
+    const pos0 = gpu.createTexture();
+    const vel0 = gpu.createTexture();
+    const pd = pos0.image.data;
+    for (let i = 0; i < this.N; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 0.03;
+      pd[i * 4] = Math.cos(a) * r;
+      pd[i * 4 + 1] = Math.sin(a) * r;
+      pd[i * 4 + 2] = 0;
+      pd[i * 4 + 3] = 0.9;
+    }
+    this.velVar = gpu.addVariable('textureVelocity', velocityShader, vel0);
+    this.posVar = gpu.addVariable('texturePosition', positionShader, pos0);
+    gpu.setVariableDependencies(this.velVar, [this.posVar, this.velVar]);
+    gpu.setVariableDependencies(this.posVar, [this.posVar, this.velVar]);
+
+    const empty = new THREE.DataTexture(new Float32Array(this.N * 4), S, S, THREE.RGBAFormat, THREE.FloatType);
+    empty.needsUpdate = true;
+    this.hlTex = new THREE.DataTexture(new Float32Array(64 * 4), 64, 1, THREE.RGBAFormat, THREE.FloatType);
+    this.hlTex.needsUpdate = true;
+    const U = (this.U = {
+      uTarget: { value: empty },
+      uHL: { value: this.hlTex },
+      uTime: { value: 0 },
+      uDelta: { value: 0.016 },
+      uChaos: { value: 0 },
+      uCalm: { value: 0 },
+      uFreeze: { value: 0 },
+      uRot: { value: 0 },
+      uBreath: { value: 0 },
+      uEnergy: { value: 0.45 },
+      uCollapse: { value: 0 },
+      uBurst: { value: 0 },
+      uReality: { value: 1 },
+      uMouseStr: { value: 0 },
+      uMouse: { value: new THREE.Vector3(999, 999, 0) },
+      uWave: { value: new THREE.Vector4(0, 0, 0, -100) },
+      uChamber: { value: new THREE.Vector2(0, 0) },
+      uBox: { value: new THREE.Vector2(10, 6) },
+    });
+    Object.assign(this.velVar.material.uniforms, U);
+    Object.assign(this.posVar.material.uniforms, U);
+    const err = gpu.init();
+    if (err) throw new Error(err);
+    this.gpu = gpu;
+    progress(0.62);
+    await step();
+
+    // --- Точки ---
+    const geo = new THREE.BufferGeometry();
+    const ref = new Float32Array(this.N * 2);
+    for (let i = 0; i < this.N; i++) {
+      ref[i * 2] = ((i % S) + 0.5) / S;
+      ref[i * 2 + 1] = (Math.floor(i / S) + 0.5) / S;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.N * 3), 3));
+    geo.setAttribute('ref', new THREE.BufferAttribute(ref, 2));
+    this.pointsMat = new THREE.ShaderMaterial({
+      vertexShader: pointsVertex,
+      fragmentShader: pointsFragment,
+      uniforms: {
+        uPos: { value: null },
+        uVel: { value: null },
+        uTarget: U.uTarget,
+        uHL: U.uHL,
+        uTime: U.uTime,
+        uEnergy: U.uEnergy,
+        uReality: U.uReality,
+        uSize: { value: (this.mobile ? 2.3 : 1.7) * dpr },
+        uScale: { value: 10 },
+        uRainbow: { value: 0 },
+        uHLActive: { value: 0 },
+        uOpacity: { value: 1 },
+        uAlpha: { value: 0.3 },
+      },
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.points = new THREE.Points(geo, this.pointsMat);
+    this.points.frustumCulled = false;
+    this.scene.add(this.points);
+
+    // --- Лінії ---
+    this.links = this.makeLineLayer(0.32, 1);
+    this.accent = this.makeLineLayer(0, 0.4);
+    this.linksVisible = false;
+
+    this.resize();
+    progress(0.75);
+    await this.getTexture('scene:0');
+    progress(0.88);
+    this.setTargetNow('scene:0');
+    this.start();
+    document.addEventListener('visibilitychange', this.onVisibility);
+    await step();
+    progress(0.94);
+    // Важка постобробка — лише після першого кадру.
+    await this.loadPost();
+    progress(1);
+  }
+
+  async loadPost() {
+    const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { ShaderPass }] = await Promise.all([
+      import('three/examples/jsm/postprocessing/EffectComposer.js'),
+      import('three/examples/jsm/postprocessing/RenderPass.js'),
+      import('three/examples/jsm/postprocessing/UnrealBloomPass.js'),
+      import('three/examples/jsm/postprocessing/ShaderPass.js'),
+    ]);
+    const composer = new EffectComposer(this.renderer);
+    composer.setPixelRatio(this.mobile ? Math.min(this.dpr, 1.5) : this.dpr);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), this.mobile ? 0.55 : 0.62, 0.5, 0.32);
+    composer.addPass(this.bloom);
+    this.final = new ShaderPass(finalShader);
+    composer.addPass(this.final);
+    this.composer = composer;
+    this.resize();
+  }
+
+  makeLineLayer(opacity, flow) {
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: linesVertex,
+      fragmentShader: linesFragment,
+      uniforms: { uOpacity: { value: 0 }, uGrow: { value: 1 }, uTime: this.U.uTime, uFlow: { value: flow } },
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const obj = new THREE.LineSegments(new THREE.BufferGeometry(), mat);
+    obj.frustumCulled = false;
+    obj.renderOrder = 2;
+    this.scene.add(obj);
+    return { obj, mat, base: opacity, target: 0 };
+  }
+
+  buildLines(layer, polylines, colorFn) {
+    const pos = [], t = [], col = [];
+    polylines.forEach((pl, pi) => {
+      for (let i = 0; i < pl.length - 1; i++) {
+        const c0 = colorFn(pi, i / (pl.length - 1), polylines.length);
+        const c1 = colorFn(pi, (i + 1) / (pl.length - 1), polylines.length);
+        pos.push(pl[i][0], pl[i][1], 0.02, pl[i + 1][0], pl[i + 1][1], 0.02);
+        t.push(i / (pl.length - 1), (i + 1) / (pl.length - 1));
+        col.push(...c0, ...c1);
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('t', new THREE.Float32BufferAttribute(t, 1));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    layer.obj.geometry.dispose();
+    layer.obj.geometry = g;
+  }
+
+  // Звичайні зв'язки сцени.
+  setLinks(polylines) {
+    if (!this.renderer) return;
+    const layer = this.links;
+    gsap.to(layer.mat.uniforms.uOpacity, {
+      value: 0, duration: 0.25, overwrite: true,
+      onComplete: () => {
+        this.buildLines(layer, polylines, () => AMBER);
+        layer.mat.uniforms.uGrow.value = 0;
+        gsap.to(layer.mat.uniforms.uGrow, { value: 1, duration: this.calm ? 0 : 1.4, ease: 'power2.out', delay: this.calm ? 0 : 0.6 });
+        gsap.to(layer.mat.uniforms.uOpacity, { value: this.linksVisible ? layer.base : 0, duration: 0.6 });
+      },
+    });
+    this.dirty = true;
+  }
+
+  setLinksVisible(v) {
+    this.linksVisible = v;
+    if (!this.renderer) return;
+    gsap.to(this.links.mat.uniforms.uOpacity, { value: v ? this.links.base : 0, duration: 0.5, overwrite: true });
+    this.dirty = true;
+  }
+
+  // Акцентні лінії: веселкове віяло або світні нитки заплутаності.
+  setAccent(polylines, mode = 'rainbow') {
+    if (!this.renderer) return;
+    const u = this.accent.mat.uniforms;
+    if (!polylines || !polylines.length) {
+      gsap.to(u.uOpacity, { value: 0, duration: 0.3, overwrite: true });
+      this.dirty = true;
+      return;
+    }
+    this.buildLines(this.accent, polylines, (pi, t, n) => (mode === 'rainbow' ? hsv((pi / n) * 0.85, 0.9, 1.0) : [1.0, 0.62 + t * 0.2, 0.3]));
+    u.uGrow.value = this.calm ? 1 : 0;
+    gsap.killTweensOf(u.uGrow);
+    gsap.killTweensOf(u.uOpacity);
+    u.uOpacity.value = mode === 'rainbow' ? 0.9 : 0.8;
+    if (!this.calm) gsap.to(u.uGrow, { value: 1, duration: 0.7, ease: 'power3.out' });
+    this.dirty = true;
+  }
+
+  // ---------- Цілі ----------
+  onWorker({ id, key, data }) {
+    const p = this.pending.get(id);
+    if (!p) return;
+    this.pending.delete(id);
+    if (p.boxSig !== this.boxSig()) return p.reject(new Error('stale'));
+    const tex = new THREE.DataTexture(data, this.size, this.size, THREE.RGBAFormat, THREE.FloatType);
+    tex.needsUpdate = true;
+    this.cache.set(key, tex);
+    p.resolve(tex);
+  }
+
+  boxSig() {
+    return this.box ? `${this.box.w}x${this.box.h}` : '';
+  }
+
+  getTexture(key) {
+    if (this.cache.has(key)) return Promise.resolve(this.cache.get(key));
+    for (const p of this.pending.values()) if (p.key === key && p.boxSig === this.boxSig()) return p.promise;
+    const id = ++this.reqId;
+    let resolve, reject;
+    const promise = new Promise((a, b) => { resolve = a; reject = b; });
+    this.pending.set(id, { key, resolve, reject, promise, boxSig: this.boxSig() });
+    this.worker.postMessage({ id, key, N: this.N, box: this.box, opt: { hour: new Date().getHours() } });
+    return promise;
+  }
+
+  // Запікаємо решту форм у вільний час.
+  prefetch(keys) {
+    let i = 0;
+    const next = () => {
+      if (i >= keys.length) return;
+      this.getTexture(keys[i++]).then(next, next);
+    };
+    next();
+  }
+
+  applyCenters(key) {
+    if (key === 'scene:2') {
+      const L = wheelLayout(this.box);
+      this.U.uChamber.value.set(0, L.cy);
+    } else if (key === 'scene:6') {
+      const L = chamberLayout(this.box);
+      this.U.uChamber.value.set(L.cx, L.cy);
+    }
+  }
+
+  setTargetNow(key) {
+    const tex = this.cache.get(key);
+    if (!tex) return;
+    this.U.uTarget.value = tex;
+    this.currentKey = key;
+    this.applyCenters(key);
+    this.dirty = true;
+  }
+
+  async setTarget(key, { soft = false } = {}) {
+    if (!this.renderer) return;
+    const token = ++this.targetToken;
+    this.wantedKey = key;
+    const texP = this.getTexture(key);
+    if (this.calm) {
+      const tex = await texP.catch(() => null);
+      if (token === this.targetToken && tex) this.setTargetNow(key);
+      return;
+    }
+    const peak = soft ? 0.55 : 1;
+    gsap.killTweensOf(this.chaos);
+    const up = new Promise((r) => gsap.to(this.chaos, { v: peak, duration: soft ? 0.35 : 0.5, ease: 'power2.in', onComplete: r }));
+    const [tex] = await Promise.all([texP.catch(() => null), up]);
+    if (token !== this.targetToken) return;
+    if (tex) this.setTargetNow(key);
+    gsap.to(this.chaos, { v: 0, duration: soft ? 0.85 : 1.15, ease: 'power2.out' });
+  }
+
+  setBox(box) {
+    const changed = !this.box || box.w !== this.box.w || box.h !== this.box.h;
+    this.box = box;
+    if (!this.U) return;
+    this.U.uBox.value.set(box.w, box.h);
+    if (changed && this.cache.size) {
+      this.cache.forEach((t) => t.dispose());
+      this.cache.clear();
+      if (this.wantedKey || this.currentKey) this.setTarget(this.wantedKey || this.currentKey, { soft: true });
+    }
+  }
+
+  // ---------- Взаємодія ----------
+  setMouse(sx, sy, speed) {
+    const [x, y] = this.projector.unproject(sx, sy);
+    this.mouseTarget.set(x, y, 0);
+    this.mouseScreen = [sx / this.projector.W, 1 - sy / this.projector.H];
+    this.mouseStr = Math.min(1.4, this.mouseStr + speed * 0.004);
+  }
+
+  mouseLeave() {
+    this.mouseTarget.set(999, 999, 0);
+  }
+
+  wave(sx, sy) {
+    if (this.calm || !this.U) return;
+    const [x, y] = this.projector.unproject(sx, sy);
+    this.U.uWave.value.set(x, y, 0, this.time);
+  }
+
+  setHighlight(map) {
+    this.hlTarget.fill(0);
+    if (map) for (const k in map) this.hlTarget[Number(k)] = map[k];
+    this.dirty = true;
+  }
+
+  setEnergy(v) {
+    this.energyTarget = v;
+    this.dirty = true;
+  }
+
+  setReality(v) {
+    this.realityTarget = v;
+    this.dirty = true;
+  }
+
+  setLens(v) {
+    this.lensTarget = v;
+  }
+
+  setFreeze(on) {
+    this.freezeTarget = on ? 1 : 0;
+  }
+
+  setCalm(on) {
+    this.calm = on;
+    if (this.U) this.U.uCalm.value = on ? 1 : 0;
+    if (on) {
+      gsap.killTweensOf(this.chaos);
+      this.chaos.v = 0;
+      this.zoom = 1;
+    }
+    this.dirty = true;
+  }
+
+  // Камера пірнає в зіницю і виринає в новій сцені.
+  dive(onMid) {
+    if (this.calm || !this.renderer) return onMid();
+    gsap.killTweensOf(this);
+    gsap.to(this, {
+      zoom: 0.035, duration: 0.95, ease: 'power3.in',
+      onComplete: () => {
+        onMid();
+        this.zoom = 2.4;
+        gsap.to(this, { zoom: 1, duration: 1.6, ease: 'power3.out' });
+      },
+    });
+    gsap.fromTo(this.fx, { streak: 0 }, { streak: 1, duration: 0.95, ease: 'power2.in', yoyo: true, repeat: 1 });
+  }
+
+  // Великий вибух після відправки форми.
+  bigBang() {
+    if (!this.renderer) return;
+    if (this.calm) {
+      gsap.fromTo(this.fx, { flash: 0.5 }, { flash: 0, duration: 0.6 });
+      this.dirty = true;
+      return;
+    }
+    const tl = gsap.timeline();
+    tl.to(this.fx, { collapse: 1, duration: 1.0, ease: 'power3.in' });
+    tl.add(() => {
+      this.fx.collapse = 0;
+      this.U.uBurst.value = 1;
+      this.fx.rainbow = 1;
+      this.fx.flash = 0.7;
+      this.fx.streak = 1;
+    });
+    tl.to(this.fx, { flash: 0, duration: 0.7, ease: 'power2.out' });
+    tl.to(this.fx, { streak: 0, duration: 1.4, ease: 'power2.out' }, '<');
+    tl.to(this.fx, { rainbow: 0, duration: 4.5, ease: 'power1.in' }, '<+0.6');
+  }
+
+  // Найближчі до курсора частинки (для «зупинки часу»). Точні позиції читаються з GPU один раз.
+  nearParticles(sx, sy, count = 12) {
+    if (!this.renderer) return [];
+    const S = this.size;
+    let src = null;
+    if (this.support.float) {
+      const rt = this.gpu.getCurrentRenderTarget(this.posVar);
+      src = new Float32Array(S * S * 4);
+      try {
+        this.renderer.readRenderTargetPixels(rt, 0, 0, S, S, src);
+      } catch {
+        src = null;
+      }
+    }
+    if (!src) src = this.U.uTarget.value.image.data;
+    const v = new THREE.Vector3();
+    const W = this.projector.W, H = this.projector.H;
+    const best = [];
+    const R2 = 220 * 220;
+    for (let i = 0; i < this.N; i += this.mobile ? 1 : 2) {
+      v.set(src[i * 4], src[i * 4 + 1], src[i * 4 + 2]).project(this.camera);
+      const px = ((v.x + 1) / 2) * W, py = ((1 - v.y) / 2) * H;
+      const d = (px - sx) ** 2 + (py - sy) ** 2;
+      if (d > R2 || d < 900) continue;
+      if (best.length < count) best.push({ i, px, py, d });
+      else {
+        let w = 0;
+        for (let k = 1; k < best.length; k++) if (best[k].d > best[w].d) w = k;
+        if (d < best[w].d) best[w] = { i, px, py, d };
+      }
+    }
+    return best;
+  }
+
+  // ---------- Цикл ----------
+  resize() {
+    if (!this.renderer) return;
+    const p = this.projector;
+    this.renderer.setSize(p.W, p.H, false);
+    this.composer?.setSize(p.W, p.H);
+    this.camera.aspect = p.W / p.H;
+    this.camera.fov = p.fov;
+    this.camera.updateProjectionMatrix();
+    this.pointsMat.uniforms.uScale.value = p.z;
+    // Щільність: скільки частинок припадає на піксель — щоб поле не «вигорало» на малих екранах.
+    const density = (p.W * p.H) / this.N;
+    this.pointsMat.uniforms.uAlpha.value = Math.min(0.42, Math.max(0.1, 0.05 * density)) * (this.mobile ? 0.7 : 1);
+    if (this.final) this.final.uniforms.uAspect.value = p.W / p.H;
+    this.dirty = true;
+  }
+
+  start() {
+    if (this.running) return;
+    this.running = true;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  stop() {
+    this.running = false;
+    cancelAnimationFrame(this.raf);
+  }
+
+  onVisibility() {
+    if (document.hidden) this.stop();
+    else this.start();
+  }
+
+  on(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  frame(now) {
+    if (!this.running) return;
+    this.raf = requestAnimationFrame(this.frame);
+    const raw = (now - this.last) / 1000;
+    this.last = now;
+    const dt = Math.min(Math.max(raw, 0.001), 1 / 30);
+    this.fpsAcc += raw;
+    this.fpsFrames++;
+    if (this.fpsAcc > 0.5) {
+      this.fps = this.fpsFrames / this.fpsAcc;
+      this.fpsAcc = 0;
+      this.fpsFrames = 0;
+    }
+
+    const U = this.U;
+    const k = 1 - Math.exp(-dt * 6);
+    let hlMax = 0, hlChanged = false;
+    const hd = this.hlTex.image.data;
+    for (let i = 0; i < 64; i++) {
+      const nv = this.calm ? this.hlTarget[i] : this.hlCur[i] + (this.hlTarget[i] - this.hlCur[i]) * k;
+      if (Math.abs(nv - this.hlCur[i]) > 1e-4) hlChanged = true;
+      this.hlCur[i] = nv;
+      hd[i * 4] = nv;
+      hlMax = Math.max(hlMax, nv);
+    }
+    if (hlChanged) this.hlTex.needsUpdate = true;
+
+    if (this.calm) {
+      // Статичні кадри: перераховуємо лише коли щось змінилося.
+      this.listeners.forEach((fn) => fn(this));
+      const needs = this.dirty || hlChanged || Math.abs(U.uReality.value - this.realityTarget) > 1e-3 || Math.abs(U.uEnergy.value - this.energyTarget) > 1e-3;
+      if (!needs) return;
+      this.dirty = false;
+      U.uReality.value = this.realityTarget;
+      U.uEnergy.value = this.energyTarget;
+      U.uChaos.value = 0;
+      U.uFreeze.value = 0;
+      U.uMouseStr.value = 0;
+      U.uDelta.value = 0.016;
+      this.pointsMat.uniforms.uHLActive.value = hlMax;
+      this.renderFrame(0);
+      return;
+    }
+
+    this.time += dt;
+    U.uTime.value = this.time;
+    U.uDelta.value = dt;
+    U.uChaos.value = this.chaos.v;
+    this.rot += dt * 0.035;
+    U.uRot.value = this.rot;
+    U.uBreath.value = Math.sin(this.time * 0.55) * 0.018;
+    U.uEnergy.value += (this.energyTarget - U.uEnergy.value) * (1 - Math.exp(-dt * 3));
+    U.uReality.value += (this.realityTarget - U.uReality.value) * (1 - Math.exp(-dt * 5));
+    U.uFreeze.value += (this.freezeTarget - U.uFreeze.value) * (1 - Math.exp(-dt * 12));
+    U.uCollapse.value = this.fx.collapse;
+    U.uMouse.value.lerp(this.mouseTarget, 1 - Math.exp(-dt * 10));
+    this.mouseStr *= Math.exp(-dt * 1.6);
+    U.uMouseStr.value = 0.35 + this.mouseStr;
+    this.pointsMat.uniforms.uHLActive.value = hlMax;
+    this.pointsMat.uniforms.uRainbow.value = this.fx.rainbow;
+
+    this.renderFrame(dt);
+    U.uBurst.value = 0;
+    this.listeners.forEach((fn) => fn(this));
+  }
+
+  renderFrame(dt) {
+    const p = this.projector;
+    this.gpu.compute();
+    this.pointsMat.uniforms.uPos.value = this.gpu.getCurrentRenderTarget(this.posVar).texture;
+    this.pointsMat.uniforms.uVel.value = this.gpu.getCurrentRenderTarget(this.velVar).texture;
+    this.camera.position.set(p.camX, p.camY, p.z * this.zoom);
+    if (this.final) {
+      const f = this.final.uniforms;
+      f.uTime.value = this.time;
+      f.uStreak.value = Math.min(1, Math.max(this.chaos.v * 0.85, this.fx.streak));
+      f.uMouse.value = this.mouseScreen;
+      f.uLens.value += (this.lensTarget - f.uLens.value) * Math.min(1, dt * 4 + (this.calm ? 1 : 0));
+      f.uFlash.value = this.fx.flash;
+      f.uGrain.value = this.calm ? 0.03 : 0.055;
+      this.composer.render(dt);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  dispose() {
+    this.stop();
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.worker?.terminate();
+    this.cache.forEach((t) => t.dispose());
+    this.gpu?.dispose?.();
+    this.renderer?.dispose();
+  }
+}
+
+export { generateTarget };
