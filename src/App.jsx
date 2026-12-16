@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONTENT, SCENE_KEYS, CASES, TECHS, STUDIO } from './content.js';
-import { Projector, getBox, getLayout, hitTest, sceneLinks, sceneAxons, fanLines, entangledLines, ID } from './engine/shapes.js';
+import { Projector, getBox, getLayout, hitTest, sceneLinks, sceneAxons, serviceAccent, fanLines, entangledLines, ID } from './engine/shapes.js';
 import { webglSupport, isMobileDevice } from './engine/support.js';
+import { Hud } from './components/Hud.jsx';
 import { sound } from './engine/audio.js';
 import { quantum } from './components/text.jsx';
 import { Panel, Telemetry, CtaHist, TopIcons, SceneDots, MobileBar } from './components/Chrome.jsx';
@@ -222,6 +223,7 @@ export default function App() {
   }, [linksOn, engineReady]);
 
   const highlight = useMemo(() => {
+    if (scene === 6 && tier >= 0 && !query) return { [ID.tier + tier]: 1 };
     if (hover < 0 || query) return null;
     if (scene === 2) return { [ID.service + hover]: 1 };
     if (scene === 3) return { [ID.stage + hover]: 1 };
@@ -237,16 +239,17 @@ export default function App() {
       return r === c ? { [ID.tech + r]: 1 } : { [ID.tech + r]: 1, [ID.tech + c]: 0.6 };
     }
     return null;
-  }, [hover, scene, query]);
+  }, [hover, scene, query, tier]);
 
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng) return;
     eng.setHighlight(highlight);
-    if (hover >= 0 && !query && scene === 3) eng.setAccent(fanLines(layouts[3], hover), 'rainbow');
+    if (hover >= 0 && !query && scene === 2) eng.setAccent(serviceAccent(box, hover), 'amber');
+    else if (hover >= 0 && !query && scene === 3) eng.setAccent(fanLines(layouts[3], hover), 'rainbow');
     else if (hover >= 0 && !query && scene === 4) eng.setAccent(entangledLines(layouts[4], hover), 'amber');
     else eng.setAccent(null);
-  }, [highlight, hover, scene, query, layouts, engineReady]);
+  }, [highlight, hover, scene, query, layouts, box, engineReady]);
 
   useEffect(() => {
     engineRef.current?.setEnergy(tier < 0 ? 0.4 : [0.08, 0.5, 1][tier]);
@@ -493,6 +496,7 @@ export default function App() {
         <canvas ref={canvasRef} className="stage-canvas" aria-hidden="true" />
       )}
 
+      {mounted && mode !== 'fallback' ? <Hud projector={projector} N={N} sceneName={T.scenes[scene].name} idx={scene} /> : null}
       <div className="frame" aria-hidden="true" />
       <header className="frame-bar">
         <span className="traffic" aria-hidden="true">

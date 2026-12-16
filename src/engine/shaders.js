@@ -79,7 +79,7 @@ vec3 shapeTarget(vec2 uv, vec4 T, float id){
     p.xy *= 1.0 + uBreath;
   } else if (id >= 10.0 && id < 16.0) {
     // uChamber тут — центр колеса (рушій виставляє його під поточну форму).
-    p.xy += normalize(p.xy - uChamber + 1e-4) * 0.3 * hl(id);
+    p.xy += normalize(p.xy - uChamber + 1e-4) * 0.14 * hl(id);
   } else if (id == 52.0) {
     vec2 c = uChamber;
     p.xy = c + (p.xy - c) * mix(1.45, 0.4, uEnergy);
@@ -357,3 +357,127 @@ export const finalShader = {
     }
   `,
 };
+
+// ---------- Фон: живий багатошаровий простір ----------
+// Туманність (domain warp) · нейронна сітка (Вороний) з імпульсами · CAD-сітка з хрестами ·
+// скан-промінь · сонарні кільця. Курсор «підсвічує» структуру, клік і переходи її збуджують.
+export const bgVertex = /* glsl */ `
+varying vec2 vUv;
+void main(){
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.999, 1.0);
+}
+`;
+
+export const bgFragment = /* glsl */ `
+uniform float uTime, uChaos, uBoost, uReality, uAspect, uLite;
+uniform vec2 uMouse, uRes;
+varying vec2 vUv;
+
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+vec2 h22(vec2 p){ float n = h21(p); return vec2(n, h21(p + n)); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p){
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  return s;
+}
+// x: відстань до межі клітин, y: id клітини, z: відстань до центру клітини
+vec3 voro(vec2 p, float t){
+  vec2 i = floor(p), f = fract(p);
+  float d1 = 8.0, d2 = 8.0;
+  vec2 id1 = vec2(0.0);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = h22(i + g);
+    o = 0.5 + 0.42 * sin(t * 0.25 + 6.2831 * o);
+    vec2 r = g + o - f;
+    float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; id1 = i + g; } else if (d < d2) { d2 = d; }
+  }
+  return vec3(sqrt(d2) - sqrt(d1), h21(id1), sqrt(d1));
+}
+
+void main(){
+  vec2 uv = vUv;
+  vec2 p = (uv - 0.5) * vec2(uAspect, 1.0);
+  vec2 m = (uMouse - 0.5) * vec2(uAspect, 1.0);
+  float t = uTime;
+  vec2 par = m * 0.05;
+  float md = length(p - m);
+  float reveal = 0.4 + 1.5 * exp(-md * md * 7.0);
+
+  // 1. Туманність
+  vec2 q = p * 1.5 + par;
+  vec2 w = vec2(fbm(q + t * 0.02), fbm(q + vec2(5.2, 1.3) - t * 0.015));
+  float neb = fbm(q * 1.3 + w * 1.8 + t * 0.012);
+  vec3 col = vec3(0.11, 0.03, 0.01) * smoothstep(0.36, 0.95, neb);
+  col += vec3(0.05, 0.012, 0.004) * smoothstep(0.6, 1.0, neb);
+
+  // 2. Нейронна сітка з імпульсами
+  vec3 v = voro(p * (uLite > 0.5 ? 3.6 : 4.6) + par * 3.0 + w * 0.55, t);
+  float edge = 1.0 - smoothstep(0.0, 0.04 + 0.03 * uChaos, v.x);
+  float pulse = pow(0.5 + 0.5 * sin(v.z * 14.0 - t * (2.2 + uBoost * 4.0) + v.y * 40.0), 16.0);
+  float webI = (0.068 + 0.1 * uChaos + 0.12 * uBoost) * reveal * smoothstep(0.2, 0.75, neb + 0.25);
+  col += vec3(1.0, 0.42, 0.14) * edge * webI * (0.5 + 1.8 * pulse);
+  col += vec3(1.0, 0.62, 0.28) * exp(-v.z * v.z * 700.0) * 0.1 * reveal;
+
+  // 3. Інженерна сітка: дрібна, крупна, хрести у вузлах
+  vec2 px = uv * uRes;
+  vec2 g1 = abs(fract(px / 48.0 - 0.5) - 0.5) * 48.0;
+  vec2 g2 = abs(fract(px / 240.0 - 0.5) - 0.5) * 240.0;
+  float minor = 1.0 - smoothstep(0.0, 1.0, min(g1.x, g1.y));
+  float major = 1.0 - smoothstep(0.0, 1.2, min(g2.x, g2.y));
+  float cross = (1.0 - smoothstep(0.0, 1.2, g2.x)) * step(g2.y, 7.0) + (1.0 - smoothstep(0.0, 1.2, g2.y)) * step(g2.x, 7.0);
+  col += vec3(1.0, 0.82, 0.66) * (minor * 0.01 + major * 0.016 + cross * 0.06) * reveal;
+
+  // 4. Скан-промінь, що підпалює сітку
+  float sy = 1.0 - fract(t * 0.055);
+  float scan = exp(-pow((uv.y - sy) * 70.0, 2.0));
+  col += vec3(1.0, 0.45, 0.18) * scan * (0.035 + edge * 0.35);
+
+  // 5. Сонарні кільця з центру
+  float rt = fract(t / 7.0);
+  float ring = exp(-pow((length(p) - rt * 1.5) * 55.0, 2.0)) * (1.0 - rt);
+  col += vec3(1.0, 0.4, 0.15) * ring * (0.07 + 0.25 * edge);
+
+  col *= 1.0 - 0.55 * dot(p, p);
+  gl_FragColor = vec4(col * uReality, 1.0);
+}
+`;
+
+// Глибокий пил: тисячі тьмяних іскор далеко позаду сцени, з паралаксом від курсора.
+export const deepVertex = /* glsl */ `
+uniform float uTime, uSize, uReality;
+uniform vec2 uPar;
+attribute vec4 seed;
+varying float vA;
+varying vec3 vC;
+void main(){
+  vec3 p = position;
+  float depth = clamp((-p.z - 2.0) / 40.0, 0.0, 1.0);
+  p.x = mod(p.x + uTime * (0.04 + seed.x * 0.12) + 30.0, 60.0) - 30.0;
+  p.y += sin(uTime * 0.2 + seed.y * 6.28) * 0.3;
+  p.xy += uPar * (1.0 - depth) * 2.2;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  float tw = 0.55 + 0.45 * sin(uTime * (0.6 + seed.z * 2.5) + seed.w * 30.0);
+  vA = (0.1 + 0.25 * seed.w) * tw * (1.0 - depth * 0.6) * uReality;
+  vC = mix(vec3(0.85, 0.35, 0.12), vec3(1.0, 0.8, 0.55), seed.z);
+  gl_PointSize = uSize * (0.6 + seed.y * 1.6) * (1.0 - depth * 0.55);
+}
+`;
+
+export const deepFragment = /* glsl */ `
+varying float vA;
+varying vec3 vC;
+void main(){
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, 0.0, d);
+  gl_FragColor = vec4(vC * vA * a * a, 1.0);
+}
+`;

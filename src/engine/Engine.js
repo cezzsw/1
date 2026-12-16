@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { GPUComputationRenderer } from 'three/examples/jsm/misc/GPUComputationRenderer.js';
 import gsap from 'gsap';
-import { velocityShader, positionShader, pointsVertex, pointsFragment, linesVertex, linesFragment, axonVertex, axonFragment, finalShader } from './shaders.js';
+import { velocityShader, positionShader, pointsVertex, pointsFragment, linesVertex, linesFragment, axonVertex, axonFragment, bgVertex, bgFragment, deepVertex, deepFragment, finalShader } from './shaders.js';
 import { generateTarget, wheelLayout, chamberLayout, anatomyLayout } from './shapes.js';
+import { particleSide } from './support.js';
 
 const AMBER = [1.0, 0.5, 0.2];
 
@@ -21,8 +22,16 @@ export class Engine {
     this.mobile = mobile;
     this.projector = projector;
     this.support = support;
-    this.size = mobile ? 256 : 512;
+    this.size = particleSide(mobile, support);
     this.N = this.size * this.size;
+    // Еталон яскравості: попередня версія (262 144 / 65 536 частинок) — більше частинок = тонші й тьмяніші.
+    this.nRef = mobile ? 65536 : 262144;
+    this.sizeK = Math.min(1.25, Math.max(0.8, Math.pow(this.nRef / this.N, 0.25)));
+    this.cacheMax = this.N > 600000 ? 10 : 16;
+    this.quality = 0;
+    this.drawFrac = 1;
+    this.lowFps = 0;
+    this.qualityWait = 4;
     this.cache = new Map();
     this.pending = new Map();
     this.reqId = 0;
@@ -125,12 +134,63 @@ export class Engine {
     progress(0.62);
     await step();
 
+    // --- Фон і глибокий пил ---
+    this.bgMat = new THREE.ShaderMaterial({
+      vertexShader: bgVertex,
+      fragmentShader: bgFragment,
+      uniforms: {
+        uTime: U.uTime, uReality: U.uReality,
+        uChaos: { value: 0 }, uBoost: { value: 0 }, uAspect: { value: 1 }, uLite: { value: this.mobile ? 1 : 0 },
+        uMouse: { value: new THREE.Vector2(0.5, 0.5) }, uRes: { value: new THREE.Vector2(1, 1) },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    const bg = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.bgMat);
+    bg.frustumCulled = false;
+    bg.renderOrder = -10;
+    this.scene.add(bg);
+    const DN = this.mobile ? 7000 : 30000;
+    const dpos = new Float32Array(DN * 3), dseed = new Float32Array(DN * 4);
+    for (let i = 0; i < DN; i++) {
+      const z = -2 - Math.pow(Math.random(), 0.7) * 40;
+      const half = (10 - z) * 0.32;
+      dpos[i * 3] = (Math.random() - 0.5) * 60;
+      dpos[i * 3 + 1] = (Math.random() - 0.5) * half * 2;
+      dpos[i * 3 + 2] = z;
+      for (let k = 0; k < 4; k++) dseed[i * 4 + k] = Math.random();
+    }
+    const dgeo = new THREE.BufferGeometry();
+    dgeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+    dgeo.setAttribute('seed', new THREE.BufferAttribute(dseed, 4));
+    this.deepMat = new THREE.ShaderMaterial({
+      vertexShader: deepVertex,
+      fragmentShader: deepFragment,
+      uniforms: { uTime: U.uTime, uReality: U.uReality, uSize: { value: 2.2 * dpr }, uPar: { value: new THREE.Vector2(0, 0) } },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.deep = new THREE.Points(dgeo, this.deepMat);
+    this.deep.frustumCulled = false;
+    this.deep.renderOrder = -5;
+    this.scene.add(this.deep);
+
     // --- Точки ---
     const geo = new THREE.BufferGeometry();
+    // Порядок малювання перемішаний: будь-яка частка точок — рівномірна вибірка (для адаптивної якості).
+    const order = new Uint32Array(this.N);
+    for (let i = 0; i < this.N; i++) order[i] = i;
+    for (let i = this.N - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      const t = order[i]; order[i] = order[j]; order[j] = t;
+    }
     const ref = new Float32Array(this.N * 2);
-    for (let i = 0; i < this.N; i++) {
-      ref[i * 2] = ((i % S) + 0.5) / S;
-      ref[i * 2 + 1] = (Math.floor(i / S) + 0.5) / S;
+    for (let k = 0; k < this.N; k++) {
+      const i = order[k];
+      ref[k * 2] = ((i % S) + 0.5) / S;
+      ref[k * 2 + 1] = (Math.floor(i / S) + 0.5) / S;
     }
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.N * 3), 3));
     geo.setAttribute('ref', new THREE.BufferAttribute(ref, 2));
@@ -145,7 +205,7 @@ export class Engine {
         uTime: U.uTime,
         uEnergy: U.uEnergy,
         uReality: U.uReality,
-        uSize: { value: (this.mobile ? 2.3 : 1.7) * dpr },
+        uSize: { value: (this.mobile ? 2.3 : 1.7) * dpr * this.sizeK },
         uScale: { value: 10 },
         uRainbow: { value: 0 },
         uHLActive: { value: 0 },
@@ -389,6 +449,13 @@ export class Engine {
     const tex = new THREE.DataTexture(data, this.size, this.size, THREE.RGBAFormat, THREE.FloatType);
     tex.needsUpdate = true;
     this.cache.set(key, tex);
+    // LRU: на мільйоні частинок кожна форма — 16 МБ відеопам'яті.
+    while (this.cache.size > this.cacheMax) {
+      const old = [...this.cache.keys()].find((k) => k !== this.currentKey && k !== this.wantedKey && k !== key);
+      if (!old) break;
+      this.cache.get(old).dispose();
+      this.cache.delete(old);
+    }
     p.resolve(tex);
   }
 
@@ -397,7 +464,12 @@ export class Engine {
   }
 
   getTexture(key) {
-    if (this.cache.has(key)) return Promise.resolve(this.cache.get(key));
+    if (this.cache.has(key)) {
+      const t = this.cache.get(key);
+      this.cache.delete(key);
+      this.cache.set(key, t);
+      return Promise.resolve(t);
+    }
     for (const p of this.pending.values()) if (p.key === key && p.boxSig === this.boxSig()) return p.promise;
     const id = ++this.reqId;
     let resolve, reject;
@@ -588,7 +660,8 @@ export class Engine {
     const W = this.projector.W, H = this.projector.H;
     const best = [];
     const R2 = 220 * 220;
-    for (let i = 0; i < this.N; i += this.mobile ? 1 : 2) {
+    const stride = Math.max(1, Math.round(this.N / 140000));
+    for (let i = 0; i < this.N; i += stride) {
       v.set(src[i * 4], src[i * 4 + 1], src[i * 4 + 2]).project(this.camera);
       const px = ((v.x + 1) / 2) * W, py = ((1 - v.y) / 2) * H;
       const d = (px - sx) ** 2 + (py - sy) ** 2;
@@ -614,9 +687,14 @@ export class Engine {
     this.camera.updateProjectionMatrix();
     this.pointsMat.uniforms.uScale.value = p.z;
     // Щільність: скільки частинок припадає на піксель — щоб поле не «вигорало» на малих екранах.
-    const density = (p.W * p.H) / this.N;
-    this.pointsMat.uniforms.uAlpha.value = Math.min(0.42, Math.max(0.1, 0.05 * density)) * (this.mobile ? 0.7 : 1);
+    const density = (p.W * p.H) / this.nRef;
+    const base = Math.min(0.42, Math.max(0.1, 0.05 * density)) * (this.mobile ? 0.7 : 1);
+    // Та сама сумарна яскравість, що й на еталоні, + трохи більше світла для масштабу.
+    const k = (this.nRef / (this.N * this.drawFrac)) / (this.sizeK * this.sizeK);
+    this.pointsMat.uniforms.uAlpha.value = Math.min(0.42, base * k * 1.45);
     if (this.final) this.final.uniforms.uAspect.value = p.W / p.H;
+    this.bgMat.uniforms.uAspect.value = p.W / p.H;
+    this.bgMat.uniforms.uRes.value.set(p.W, p.H);
     this.dirty = true;
   }
 
@@ -654,6 +732,7 @@ export class Engine {
       this.fps = this.fpsFrames / this.fpsAcc;
       this.fpsAcc = 0;
       this.fpsFrames = 0;
+      this.adaptQuality();
     }
 
     const U = this.U;
@@ -695,6 +774,13 @@ export class Engine {
     U.uBreath.value = Math.sin(this.time * 0.55) * 0.018;
     U.uSpin.value = Math.sin(this.time * 0.16) * 0.6;
     this.axons.mat.uniforms.uBoost.value = this.boost.v;
+    const bu = this.bgMat.uniforms;
+    bu.uChaos.value = this.chaos.v;
+    bu.uBoost.value = this.boost.v;
+    const ms = this.mouseScreen;
+    bu.uMouse.value.x += (ms[0] - bu.uMouse.value.x) * (1 - Math.exp(-dt * 4));
+    bu.uMouse.value.y += (ms[1] - bu.uMouse.value.y) * (1 - Math.exp(-dt * 4));
+    this.deepMat.uniforms.uPar.value.set((bu.uMouse.value.x - 0.5) * -1, (bu.uMouse.value.y - 0.5) * -0.6);
     this.applyAxonSpin();
     U.uEnergy.value += (this.energyTarget - U.uEnergy.value) * (1 - Math.exp(-dt * 3));
     U.uReality.value += (this.realityTarget - U.uReality.value) * (1 - Math.exp(-dt * 5));
@@ -729,6 +815,27 @@ export class Engine {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+  }
+
+  // Якщо стабільно < 40 FPS — крок за кроком знижуємо роздільність, потім кількість точок, що малюються.
+  adaptQuality() {
+    if (this.calm || document.hidden) return;
+    if (this.qualityWait > 0) { this.qualityWait -= 0.5; return; }
+    this.lowFps = this.fps < 40 ? this.lowFps + 1 : 0;
+    if (this.lowFps < 6 || this.quality >= 4) return;
+    this.lowFps = 0;
+    this.qualityWait = 3;
+    this.quality++;
+    if (this.quality <= 2) {
+      this.dpr = this.quality === 1 ? Math.max(1, this.dpr * 0.75) : 1;
+      this.renderer.setPixelRatio(this.dpr);
+      this.composer?.setPixelRatio(Math.min(this.dpr, 1.25));
+      this.pointsMat.uniforms.uSize.value = (this.mobile ? 2.3 : 1.7) * this.dpr * this.sizeK;
+    } else {
+      this.drawFrac = this.quality === 3 ? 0.6 : 0.38;
+      this.points.geometry.setDrawRange(0, Math.floor(this.N * this.drawFrac));
+    }
+    this.resize();
   }
 
   dispose() {

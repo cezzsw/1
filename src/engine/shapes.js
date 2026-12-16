@@ -14,6 +14,7 @@ export const ID = {
   chamber: 52,
   disk: 53,
   brain: 54, // мозок і нерви — обертаються в 3D
+  tier: 55, // 55..57 — нейрони тарифів
 };
 
 // Розкладки детерміновані, але не дешеві: тримаємо кілька останніх.
@@ -67,7 +68,7 @@ export class Projector {
     const t = Math.tan(((this.fov / 2) * Math.PI) / 180);
     const availW = Math.max(200, W - inset.left - inset.right);
     const availH = Math.max(200, H - inset.top - inset.bottom);
-    const ppu = Math.min(availW / (box.w * 1.06), availH / (box.h * 1.06));
+    const ppu = Math.min(availW / (box.w * 1.0), availH / (box.h * 1.0));
     const cx = inset.left + availW / 2;
     const cy = inset.top + availH / 2;
     this.W = W;
@@ -243,13 +244,15 @@ function dendrites(rng, neurons, scale = 1) {
 
 // Малює мережу: нейрони, аксони (ламані з heat), дендрити, пил.
 function paintNet(W, rng, net, i0, i1, box, mix) {
-  const { neurons, axons, dend } = net;
+  const { neurons, axons, dend, dendSets } = net;
   neurons.forEach((n, k) => {
     if (!n.dirs) n.dirs = fiberDirs(makeRng(n.seed ?? 1000 + k), Math.round(24 + n.r * 240));
   });
   const nCum = cumulative(neurons.map((n) => Math.pow(n.r, 1.5) * (0.4 + n.heat)));
   const aCum = axons.length ? cumulative(axons.map((a) => (a.len ?? (a.len = polyLen(a.pts))) * (0.6 + a.heat))) : null;
-  const pN = mix.neurons, pA = pN + (aCum ? mix.axons : 0), pD = pA + (dend.length >= 4 ? mix.dend : 0);
+  const sets = (dendSets || []).filter((d) => d.segs.length >= 4);
+  const dCum = sets.length ? cumulative(sets.map((d) => d.segs.length)) : null;
+  const pN = mix.neurons, pA = pN + (aCum ? mix.axons : 0), pD = pA + (dend.length >= 4 || dCum ? mix.dend : 0);
   for (let i = i0; i < i1; i++) {
     const p = rng();
     if (p < pN) {
@@ -263,8 +266,9 @@ function paintNet(W, rng, net, i0, i1, box, mix) {
       const j = sheath ? 0.022 : 0.005;
       W.set(i, x + gauss(rng) * j, y + gauss(rng) * j, z + gauss(rng) * j, a.id ?? 0, sheath ? a.heat * 0.5 : a.heat * (0.85 + 0.15 * rng()));
     } else if (p < pD) {
-      const [x, y] = onSegs(rng, dend, 0.004);
-      W.set(i, x, y, gauss(rng) * 0.02, 0, 0.45 + rng() * 0.32);
+      const set = dCum ? sets[pickW(dCum, rng())] : null;
+      const [x, y] = onSegs(rng, set ? set.segs : dend, 0.004);
+      W.set(i, x, y, gauss(rng) * 0.02, set ? set.id : 0, (set && set.heat ? set.heat : 0.45) + rng() * 0.32);
     } else {
       dust(W, i, rng, box, 1.15, 0.14);
     }
@@ -691,8 +695,8 @@ export function sceneLinks(sceneIdx, box, caseMode) {
   } else if (sceneIdx === 5) {
     L.rows.forEach((r, i) => out.push([[r.x + 0.05, r.y], [L.x0 + (i + 0.5) * L.cell, r.y]]));
   } else if (sceneIdx === 6) {
-    const { cx, cy, cw, ch } = L;
-    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => out.push([[cx + (sx * cw) / 2, cy + (sy * ch) / 2], [cx + sx * cw, cy + sy * ch]]));
+    const T = tiersNet(box);
+    T.nodes.forEach((a, i) => T.nodes.forEach((b, j) => { if (j > i) out.push([[a.x, a.y], [b.x, b.y]]); }));
   } else if (sceneIdx === 7) {
     const m = unit(box);
     for (let arm = 0; arm < 3; arm++) {
@@ -719,11 +723,136 @@ export function sceneAxons(sceneIdx, box, caseMode = 'grid') {
     const A = anatomyLayout(box);
     return { spin: 'brain', pivot: A.B.x, items: A.fibers.filter((_, k) => k % 2 === 0) };
   }
+  if (sceneIdx === 2) return { spin: null, items: servicesNet(box).axons };
+  if (sceneIdx === 6) return { spin: null, items: tiersNet(box).axons };
   if (sceneIdx === 3) {
     return { spin: null, items: tracksLayout(box).curves.filter((c) => c.main).map((c) => ({ pts: c.pts, heat: 0.38 })) };
   }
   if (sceneIdx === 4) return { spin: null, items: casesLayout(box, caseMode).axons };
   return { spin: null, items: [] };
+}
+
+// Послуги: нейронний вибух — ядро студії, шість нейронів-послуг, петлі-пелюстки й аксони.
+export function servicesNet(box) {
+  return cached('svc' + bsig(box), () => {
+    const L = wheelLayout(box);
+    const { m, cy } = L;
+    const rng = makeRng(313);
+    const core = { x: 0, y: cy, r: 0.42 * m, heat: 0.86, id: 0, seed: 1900 };
+    const nodes = L.sectors.map((s, k) => {
+      const d = s.R2 * 0.64;
+      return { x: s.dx * d, y: cy + s.dy * d, r: m * (0.26 + 0.16 * (s.R2 / (2.55 * m))), heat: 0.8 + rng() * 0.1, id: ID.service + k, seed: 2000 + k };
+    });
+    const axons = [];
+    const strands = [];
+    nodes.forEach((n, k) => {
+      const mine = [];
+      for (let j = 0; j < 3; j++) {
+        const pts = wavy(rng, [core.x, core.y], [n.x, n.y], { amp: 0.03 + rng() * 0.08, bend: (rng() - 0.5) * 0.35 });
+        axons.push({ pts, heat: 0.82, id: ID.service + k });
+        mine.push(pts);
+      }
+      strands.push(mine);
+      // пелюстки: петлі з ядра назовні й назад
+      const s = L.sectors[k];
+      for (let j = 0; j < 2; j++) {
+        const th = 0.25 + rng() * 0.35;
+        const len = s.R2 * (1.05 + rng() * 0.3);
+        const a1 = s.c + th * (j ? 1 : -1) * 0.6, a2 = s.c - th * (j ? 1 : -1);
+        axons.push({
+          pts: polyBezier([core.x, core.y], [core.x + Math.cos(a1) * len, core.y + Math.sin(a1) * len], [core.x + Math.cos(a2) * len, core.y + Math.sin(a2) * len], [core.x, core.y], 56),
+          heat: 0.62,
+        });
+      }
+      const nb = nodes[(k + 1) % nodes.length];
+      axons.push({ pts: wavy(rng, [n.x, n.y], [nb.x, nb.y], { amp: 0.06, bend: 0.25 }), heat: 0.48 });
+    });
+    const sats = [];
+    const R = 2.75 * m;
+    for (let g = 0; g < 900 && sats.length < (box.wide ? 46 : 32); g++) {
+      const a = rng() * TAU, rr = R * (0.45 + rng() * 0.75);
+      const x = Math.cos(a) * rr * (box.wide ? 1.25 : 1), y = cy + Math.sin(a) * rr;
+      const r = m * (0.04 + rng() * rng() * 0.12);
+      if (Math.abs(x) > box.w * 0.48 || Math.abs(y) > box.h * 0.47) continue;
+      if ([core, ...nodes, ...sats].some((o) => Math.hypot(o.x - x, o.y - y) < o.r + r + 0.12)) continue;
+      sats.push({ x, y, r, heat: 0.4 + rng() * 0.3, id: 0, seed: 2100 + sats.length });
+    }
+    sats.forEach((s) => {
+      if (rng() > 0.55) return;
+      let best = nodes[0], bd = 1e9;
+      nodes.forEach((n) => { const d = Math.hypot(n.x - s.x, n.y - s.y); if (d < bd) { bd = d; best = n; } });
+      axons.push({ pts: wavy(rng, [s.x, s.y], [best.x, best.y], { amp: 0.03 + rng() * 0.05, n: 26 }), heat: 0.5 });
+    });
+    return { L, core, nodes, sats, axons, strands };
+  });
+}
+
+export function serviceAccent(box, k) {
+  return servicesNet(box).strands[k] || [];
+}
+
+function genServices(N, box) {
+  const rng = makeRng(33);
+  const W = new Writer(N);
+  const S = servicesNet(box);
+  const neurons = [S.core, ...S.nodes, ...S.sats];
+  const dendSets = [
+    ...S.nodes.map((n) => ({ segs: dendrites(rng, [n], 1.15), id: n.id })),
+    { segs: dendrites(rng, [S.core, ...S.sats.filter((q) => q.r > 0.06)], 1), id: 0 },
+  ];
+  paintNet(W, rng, { neurons, axons: S.axons, dend: [], dendSets }, 0, N, box, { neurons: 0.5, axons: 0.24, dend: 0.16 });
+  return W.data;
+}
+
+// Тарифи: три нейрони, що ростуть — квант, суперпозиція, сингулярність. Енергія = розмір і розгалуженість.
+export function tiersNet(box) {
+  return cached('tiers' + bsig(box), () => {
+    const rng = makeRng(717);
+    const m = unit(box);
+    const P = box.wide
+      ? [[-3.0, 0.75, 0.2], [-0.35, 0.55, 0.38], [2.65, 0.35, 0.66]]
+      : [[-1.3, 3.3, 0.13], [1.1, 2.3, 0.22], [-0.1, 0.85, 0.36]];
+    const rs = box.wide ? 1 : 0.7;
+    const nodes = P.map(([x, y, r], k) => ({ x, y, r, heat: (box.wide ? [0.6, 0.68, 0.76] : [0.52, 0.58, 0.62])[k], id: ID.tier + k, seed: 2300 + k, reach: [0.55, 1.0, 1.7][k] * rs }));
+    const axons = [];
+    for (let k = 0; k < 2; k++) {
+      const a = nodes[k], b = nodes[k + 1];
+      for (let j = 0; j < 2 + k; j++) axons.push({ pts: wavy(rng, [a.x, a.y], [b.x, b.y], { amp: 0.05 + rng() * 0.1, bend: (rng() - 0.5) * 0.5 }), heat: 0.7 + k * 0.1 });
+    }
+    // великі нейрони викидають довгі аксони назовні
+    nodes.forEach((n, k) => {
+      const cnt = [2, 5, 11][k];
+      for (let j = 0; j < cnt; j++) {
+        const a = rng() * TAU, len = n.r + n.reach * (0.6 + rng() * 0.6);
+        let ex = n.x + Math.cos(a) * len, ey = n.y + Math.sin(a) * len * 0.8;
+        ex = Math.max(-box.w * 0.48, Math.min(box.w * 0.48, ex));
+        ey = Math.max(box.wide ? -box.h * 0.3 : -box.h * 0.02, Math.min(box.h * 0.4, ey));
+        axons.push({ pts: wavy(rng, [n.x, n.y], [ex, ey], { amp: 0.04 + rng() * 0.08 }), heat: 0.55 + k * 0.12, id: n.id });
+      }
+    });
+    return { nodes, axons };
+  });
+}
+
+function genTiers(N, box) {
+  const rng = makeRng(77);
+  const W = new Writer(N);
+  const T = tiersNet(box);
+  const dendSets = T.nodes.map((n, k) => ({
+    segs: (() => {
+      const out = [];
+      for (let rep = 0; rep < [1, 2, 4][k]; rep++) {
+        const s = dendrites(rng, [{ ...n, r: n.r * (1 + rep * 0.25) }], 1 + k * 0.45);
+        for (let i = 0; i < s.length; i++) out.push(s[i]);
+      }
+      return out;
+    })(),
+    id: n.id,
+    heat: 0.55 + k * 0.12,
+  }));
+  const mix = box.wide ? { neurons: 0.46, axons: 0.2, dend: 0.24 } : { neurons: 0.3, axons: 0.16, dend: 0.2 };
+  paintNet(W, rng, { neurons: T.nodes, axons: T.axons, dend: [], dendSets }, 0, N, box, mix);
+  return W.data;
 }
 
 // ---------- Hit-test ----------
@@ -888,60 +1017,6 @@ function genAnatomy(N, box) {
   return W.data;
 }
 
-function genWheel(N, box) {
-  const rng = makeRng(33);
-  const W = new Writer(N);
-  const L = wheelLayout(box);
-  const { R1, explode, cy, m } = L;
-  const gap = 0.035;
-  const segsBySector = L.sectors.map((s) => {
-    const { span, R2 } = s;
-    const a0 = s.c + span / 2 - gap, a1 = s.c - span / 2 + gap;
-    const seeds = [];
-    for (let j = 0; j < 4; j++) {
-      const a = a1 + rng() * (a0 - a1);
-      seeds.push({ x: Math.cos(a) * R1 * 1.05, y: Math.sin(a) * R1 * 1.05, a: a + (rng() - 0.5) * 0.3 });
-    }
-    return branches(rng, seeds, (x, y) => {
-      const r = Math.hypot(x, y);
-      let da = Math.atan2(y, x) - s.c;
-      da = Math.atan2(Math.sin(da), Math.cos(da));
-      return r > R1 && r < R2 && Math.abs(da) < span / 2 - gap * 1.4;
-    }, { step: 0.045 * m, steps: 60, wobble: 0.55, branchP: 0.08 });
-  });
-  for (let i = 0; i < N; i++) {
-    const k = i % 6;
-    const s = L.sectors[k];
-    const { span, R2 } = s;
-    const pick = rng();
-    let x, y, heat;
-    if (pick < 0.17) {
-      [x, y] = onSegs(rng, segsBySector[k], 0.005);
-      heat = 0.8 + rng() * 0.17;
-    } else if (pick < 0.25) {
-      const e = rng();
-      if (e < 0.5) {
-        const a = s.c - span / 2 + gap + rng() * (span - 2 * gap);
-        const r = (e < 0.35 ? R2 : R1) + gauss(rng) * 0.005;
-        x = Math.cos(a) * r; y = Math.sin(a) * r;
-      } else {
-        const a = s.c + (e < 0.75 ? 1 : -1) * (span / 2 - gap);
-        const r = R1 + rng() * (R2 - R1);
-        x = Math.cos(a) * r; y = Math.sin(a) * r;
-      }
-      heat = 0.55;
-    } else {
-      const r = Math.sqrt(R1 * R1 + rng() * (R2 * R2 - R1 * R1));
-      const a = s.c - span / 2 + gap + rng() * (span - 2 * gap);
-      x = Math.cos(a) * r; y = Math.sin(a) * r;
-      const fr = (r - R1) / (R2 - R1);
-      heat = (0.12 + k * 0.035) + 0.38 * fr * rng() + 0.1 * rng();
-    }
-    W.set(i, x + s.dx * explode, y + s.dy * explode + cy, gauss(rng) * 0.05, ID.service + k, heat);
-  }
-  return W.data;
-}
-
 function genTracks(N, box) {
   const rng = makeRng(44);
   const W = new Writer(N);
@@ -1036,42 +1111,6 @@ function genTech(N, box) {
       const x = cx(c) + (rng() - 0.5) * cell * 0.86;
       const y = cy(r) + (rng() - 0.5) * cell * 0.86;
       W.set(i, x, y, gauss(rng) * 0.04, ID.tech + r, 0.16 + 0.34 * prox * rng());
-    } else {
-      dust(W, i, rng, box, 1.15, 0.12);
-    }
-  }
-  return W.data;
-}
-
-function genChamber(N, box) {
-  const rng = makeRng(77);
-  const W = new Writer(N);
-  const { cx, cy, cw, ch } = chamberLayout(box);
-  const seeds = [];
-  for (let j = 0; j < 12; j++) seeds.push({ x: cx + gauss(rng) * cw * 0.05, y: cy + gauss(rng) * ch * 0.05, a: rng() * TAU });
-  const segs = branches(rng, seeds, (x, y) => Math.abs(x - cx) < cw * 0.46 && Math.abs(y - cy) < ch * 0.46, { step: 0.04, steps: 50, wobble: 0.6, branchP: 0.08 });
-  for (let i = 0; i < N; i++) {
-    const u = i / N;
-    if (u < 0.12) {
-      const t = rng() * 4, side = Math.floor(t);
-      let f = t - side;
-      if ((side === 1 || side === 3) && Math.abs(f - 0.5) < 0.09) f = f < 0.5 ? 0.41 - rng() * 0.05 : 0.59 + rng() * 0.05;
-      const hw = cw / 2, hh = ch / 2;
-      const [x, y] = side === 0 ? [-hw + 2 * hw * f, hh] : side === 1 ? [hw, hh - 2 * hh * f] : side === 2 ? [hw - 2 * hw * f, -hh] : [-hw, -hh + 2 * hh * f];
-      W.set(i, cx + x + gauss(rng) * 0.006, cy + y + gauss(rng) * 0.006, 0, 0, 0.66);
-    } else if (u < 0.72) {
-      const x = clamp(gauss(rng) * cw * 0.2, -cw * 0.48, cw * 0.48);
-      const y = clamp(gauss(rng) * ch * 0.2, -ch * 0.48, ch * 0.48);
-      const d = Math.hypot(x / cw, y / ch);
-      W.set(i, cx + x, cy + y, gauss(rng) * 0.12, ID.chamber, 0.2 + 0.75 * Math.exp(-d * d * 18) * (0.6 + rng() * 0.4));
-    } else if (u < 0.84) {
-      const [x, y] = onSegs(rng, segs, 0.006);
-      W.set(i, x, y, 0.02, ID.chamber, 0.82 + rng() * 0.16);
-    } else if (u < 0.95) {
-      const side = rng() < 0.5 ? -1 : 1;
-      const d = -Math.log(1 - rng() * 0.98) * box.w * 0.09;
-      const spread = 0.04 + d * 0.12;
-      W.set(i, cx + side * (cw / 2 + d), cy + gauss(rng) * spread, gauss(rng) * 0.05, 0, 0.7 * Math.exp(-d * 0.8) + 0.05);
     } else {
       dust(W, i, rng, box, 1.15, 0.12);
     }
@@ -1217,11 +1256,11 @@ export function generateTarget(key, N, box, opt = {}) {
   switch (Number(arg)) {
     case 0: return genEye(N, box, opt);
     case 1: return genAnatomy(N, box);
-    case 2: return genWheel(N, box);
+    case 2: return genServices(N, box);
     case 3: return genTracks(N, box);
     case 4: return genCases(N, box, 'grid');
     case 5: return genTech(N, box);
-    case 6: return genChamber(N, box);
+    case 6: return genTiers(N, box);
     default: return genDisk(N, box);
   }
 }

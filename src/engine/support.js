@@ -6,9 +6,11 @@ export function webglSupport() {
     if (!gl) return null;
     const full = !!gl.getExtension('EXT_color_buffer_float');
     const half = full || !!gl.getExtension('EXT_color_buffer_half_float');
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     if (!half) return null;
-    return { float: full };
+    return { float: full, gpu };
   } catch {
     return null;
   }
@@ -17,4 +19,19 @@ export function webglSupport() {
 export function isMobileDevice() {
   const coarse = window.matchMedia?.('(pointer: coarse)').matches;
   return window.innerWidth < 768 || (coarse && Math.min(window.screen.width, window.screen.height) < 820);
+}
+
+// Скільки частинок потягне пристрій: сторона квадратної текстури (N = side²).
+// ?particles=512 у адресі — ручне перевизначення.
+export function particleSide(mobile, support) {
+  const q = Number(new URLSearchParams(window.location.search).get('particles'));
+  if (q >= 64 && q <= 2048) return Math.round(q);
+  const hc = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 4;
+  const gpu = (support && support.gpu || '').toLowerCase();
+  if (/swiftshader|llvmpipe|software|microsoft basic/.test(gpu)) return mobile ? 192 : 256;
+  if (mobile) return hc >= 8 && mem >= 6 ? 384 : hc >= 6 ? 320 : 256;
+  if (/intel|uhd|iris|mali|adreno/.test(gpu)) return 640;
+  if (/nvidia|geforce|rtx|gtx|radeon|amd|apple m|apple gpu/.test(gpu)) return 1024;
+  return hc >= 8 ? 768 : 640;
 }
