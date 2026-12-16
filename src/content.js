@@ -1,6 +1,6 @@
 // Увесь текст сайту. Значення в [квадратних дужках] — дані студії, які треба заповнити.
 
-export const STUDIO = '[НАЗВА СТУДІЇ]';
+export const STUDIO = 'holocost';
 // URL обробника форми (Formspree, Telegram-бот, власний API). Поки порожній — заявки лише логуються в консоль.
 export const FORM_ENDPOINT = '[FORM_ENDPOINT]';
 
@@ -89,32 +89,32 @@ const uk = {
       thoughts: ['Шість форм присутності. Оберіть свою.'],
       items: [
         {
-          name: 'Лендінги', term: '[7–14 днів]', price: 'від [___]', tags: ['конверсія', 'анімація', 'швидкість'],
+          name: 'Лендінги', term: '[7–14 днів]', price: 'від 250$', tags: ['конверсія', 'анімація', 'швидкість'],
           summary: 'Одна сторінка, яка робить одну справу — і робить її незабутньо.',
           includes: ['Концепт і сценарій сторінки', 'Унікальний дизайн без шаблонів', 'Анімації та мікровзаємодії', 'Адаптація під телефони', 'Базове SEO та аналітика'],
         },
         {
-          name: 'Корпоративні сайти', term: '[___]', price: 'від [___]', tags: ['бренд', 'структура', 'CMS'],
+          name: 'Корпоративні сайти', term: '[___]', price: 'від 250$', tags: ['бренд', 'структура', 'CMS'],
           summary: 'Сайт компанії, який звучить як компанія, а не як конструктор.',
           includes: ['Аудит і структура розділів', 'Дизайн-система бренду', 'Керування контентом', 'Багатомовність', 'Технічне SEO'],
         },
         {
-          name: 'Інтернет-магазини', term: '[___]', price: 'від [___]', tags: ['e-commerce', 'оплата', 'каталог'],
+          name: 'Інтернет-магазини', term: '[___]', price: 'від 250$', tags: ['e-commerce', 'оплата', 'каталог'],
           summary: 'Магазин, у якому каталог хочеться досліджувати, а не гортати.',
           includes: ['Каталог і фільтри', 'Кошик та онлайн-оплата', 'Інтеграції з доставкою й CRM', 'Швидкі сторінки товарів', 'Аналітика продажів'],
         },
         {
-          name: 'Веб-застосунки', term: '[___]', price: 'від [___]', tags: ['SaaS', 'дашборди', 'API'],
+          name: 'Веб-застосунки', term: '[___]', price: 'від 250$', tags: ['SaaS', 'дашборди', 'API'],
           summary: 'Інструменти, якими керують: кабінети, дашборди, сервіси.',
           includes: ['Проєктування сценаріїв', 'Інтерфейси панелей і даних', 'Фронтенд і бекенд', 'Авторизація та ролі', 'Масштабована архітектура'],
         },
         {
-          name: '3D та WebGL', term: '[___]', price: 'від [___]', tags: ['Three.js', 'шейдери', 'інтерактив'],
+          name: '3D та WebGL', term: '[___]', price: 'від 250$', tags: ['Three.js', 'шейдери', 'інтерактив'],
           summary: 'Те, що ви бачите зараз: живі сцени, частинки, шейдери.',
           includes: ['3D-сцени та частинки на GPU', 'Власні GLSL-шейдери', 'Постобробка й ефекти', 'Оптимізація під телефони', 'Запасна версія без WebGL'],
         },
         {
-          name: 'AI-інтеграції', term: '[___]', price: 'від [___]', tags: ['LLM', 'асистенти', 'автоматизація'],
+          name: 'AI-інтеграції', term: '[___]', price: 'від 250$', tags: ['LLM', 'асистенти', 'автоматизація'],
           summary: 'Сайт, який відповідає, рахує й підказує сам.',
           includes: ['Чат-асистенти на ваших даних', 'Розумний пошук', 'Генерація контенту', 'Автоматизація заявок', 'Інтеграція з вашими сервісами'],
         },
@@ -155,9 +155,9 @@ const uk = {
       insight: 'Наведіть на тариф — і побачите, скільки енергії він вміщує.',
       thoughts: ['Оберіть, скільки енергії вмістить ваш сайт.'],
       tiers: [
-        { name: 'Квант', kind: 'лендінг', price: 'від [___]', features: ['Одна сторінка-подія', 'Унікальний дизайн', 'Анімації та адаптив', 'Базове SEO'] },
-        { name: 'Суперпозиція', kind: 'багатосторінковий сайт', price: 'від [___]', features: ['Структура з багатьох розділів', 'Дизайн-система', 'CMS і багатомовність', 'Технічне SEO'] },
-        { name: 'Сингулярність', kind: 'сайт-досвід із 3D', price: 'від [___]', features: ['WebGL / 3D / частинки', 'Власні шейдери', 'Сценарій взаємодії', 'Запасні версії й оптимізація'] },
+        { name: 'Квант', kind: 'лендінг', price: 'від 250$', features: ['Одна сторінка-подія', 'Унікальний дизайн', 'Анімації та адаптив', 'Базове SEO'] },
+        { name: 'Суперпозиція', kind: 'багатосторінковий сайт', price: 'від 250$', features: ['Структура з багатьох розділів', 'Дизайн-система', 'CMS і багатомовність', 'Технічне SEO'] },
+        { name: 'Сингулярність', kind: 'сайт-досвід із 3D', price: 'від 250$', features: ['WebGL / 3D / частинки', 'Власні шейдери', 'Сценарій взаємодії', 'Запасні версії й оптимізація'] },
       ],
       choose: 'Обрати',
     },
@@ -182,7 +182,7 @@ const uk = {
     },
   ],
   queries: {
-    price: { q: 'Скільки коштує?', a: 'Від [___]. Ціна — це розмір всесвіту, який ви замовляєте.', sub: 'Точну суму назвемо після короткої розмови про задачу.' },
+    price: { q: 'Скільки коштує?', a: 'Від 250$. Ціна — це розмір всесвіту, який ви замовляєте.', sub: 'Точну суму назвемо після короткої розмови про задачу.' },
     time: { q: 'Скільки часу?', a: 'Лендінг — [7–14 днів]. Складніші світи — довше.', sub: 'Терміни фіксуємо до старту робіт.' },
     mobile: { q: 'Чи працюватиме на телефоні?', a: 'Так. Відкрийте цей сайт з телефону — і перевірте.', sub: 'Спочатку проєктуємо для телефона, потім — для решти.' },
     seo: { q: 'Що з SEO?', a: 'Весь текст — справжній HTML. Пошуковики бачать усе, що бачите ви.', sub: 'Семантика, мета-теги, Open Graph і швидкість — у базі.' },
@@ -271,12 +271,12 @@ const en = {
       insight: 'Hover a sector — it slides out of the wheel. Click for scope, timing and price.',
       thoughts: ['Six forms of presence. Choose yours.'],
       items: [
-        { name: 'Landing pages', term: '[7–14 days]', price: 'from [___]', tags: ['conversion', 'motion', 'speed'], summary: 'One page that does one thing — unforgettably.', includes: ['Page concept and storyline', 'Unique, template-free design', 'Animation and micro-interactions', 'Mobile adaptation', 'Basic SEO and analytics'] },
-        { name: 'Corporate websites', term: '[___]', price: 'from [___]', tags: ['brand', 'structure', 'CMS'], summary: 'A company site that sounds like the company, not like a site builder.', includes: ['Audit and section structure', 'Brand design system', 'Content management', 'Multilingual', 'Technical SEO'] },
-        { name: 'Online stores', term: '[___]', price: 'from [___]', tags: ['e-commerce', 'payments', 'catalog'], summary: 'A store whose catalog begs to be explored, not scrolled.', includes: ['Catalog and filters', 'Cart and online payment', 'Delivery and CRM integrations', 'Fast product pages', 'Sales analytics'] },
-        { name: 'Web applications', term: '[___]', price: 'from [___]', tags: ['SaaS', 'dashboards', 'API'], summary: 'Tools people operate: portals, dashboards, services.', includes: ['Scenario design', 'Panel and data interfaces', 'Frontend and backend', 'Auth and roles', 'Scalable architecture'] },
-        { name: '3D & WebGL', term: '[___]', price: 'from [___]', tags: ['Three.js', 'shaders', 'interactive'], summary: 'What you are looking at right now: living scenes, particles, shaders.', includes: ['3D scenes and GPU particles', 'Custom GLSL shaders', 'Post-processing and effects', 'Mobile optimization', 'Fallback without WebGL'] },
-        { name: 'AI integrations', term: '[___]', price: 'from [___]', tags: ['LLM', 'assistants', 'automation'], summary: 'A site that answers, calculates and suggests on its own.', includes: ['Chat assistants on your data', 'Smart search', 'Content generation', 'Lead automation', 'Integration with your services'] },
+        { name: 'Landing pages', term: '[7–14 days]', price: 'from $250', tags: ['conversion', 'motion', 'speed'], summary: 'One page that does one thing — unforgettably.', includes: ['Page concept and storyline', 'Unique, template-free design', 'Animation and micro-interactions', 'Mobile adaptation', 'Basic SEO and analytics'] },
+        { name: 'Corporate websites', term: '[___]', price: 'from $250', tags: ['brand', 'structure', 'CMS'], summary: 'A company site that sounds like the company, not like a site builder.', includes: ['Audit and section structure', 'Brand design system', 'Content management', 'Multilingual', 'Technical SEO'] },
+        { name: 'Online stores', term: '[___]', price: 'from $250', tags: ['e-commerce', 'payments', 'catalog'], summary: 'A store whose catalog begs to be explored, not scrolled.', includes: ['Catalog and filters', 'Cart and online payment', 'Delivery and CRM integrations', 'Fast product pages', 'Sales analytics'] },
+        { name: 'Web applications', term: '[___]', price: 'from $250', tags: ['SaaS', 'dashboards', 'API'], summary: 'Tools people operate: portals, dashboards, services.', includes: ['Scenario design', 'Panel and data interfaces', 'Frontend and backend', 'Auth and roles', 'Scalable architecture'] },
+        { name: '3D & WebGL', term: '[___]', price: 'from $250', tags: ['Three.js', 'shaders', 'interactive'], summary: 'What you are looking at right now: living scenes, particles, shaders.', includes: ['3D scenes and GPU particles', 'Custom GLSL shaders', 'Post-processing and effects', 'Mobile optimization', 'Fallback without WebGL'] },
+        { name: 'AI integrations', term: '[___]', price: 'from $250', tags: ['LLM', 'assistants', 'automation'], summary: 'A site that answers, calculates and suggests on its own.', includes: ['Chat assistants on your data', 'Smart search', 'Content generation', 'Lead automation', 'Integration with your services'] },
       ],
       casesLabel: 'Related cases',
     },
@@ -314,9 +314,9 @@ const en = {
       insight: 'Hover a plan — and see how much energy it holds.',
       thoughts: ['Choose how much energy your site will hold.'],
       tiers: [
-        { name: 'Quantum', kind: 'landing page', price: 'from [___]', features: ['A single event-page', 'Unique design', 'Motion and responsive', 'Basic SEO'] },
-        { name: 'Superposition', kind: 'multi-page website', price: 'from [___]', features: ['Many-section structure', 'Design system', 'CMS and multilingual', 'Technical SEO'] },
-        { name: 'Singularity', kind: '3D website experience', price: 'from [___]', features: ['WebGL / 3D / particles', 'Custom shaders', 'Interaction scenario', 'Fallbacks and optimization'] },
+        { name: 'Quantum', kind: 'landing page', price: 'from $250', features: ['A single event-page', 'Unique design', 'Motion and responsive', 'Basic SEO'] },
+        { name: 'Superposition', kind: 'multi-page website', price: 'from $250', features: ['Many-section structure', 'Design system', 'CMS and multilingual', 'Technical SEO'] },
+        { name: 'Singularity', kind: '3D website experience', price: 'from $250', features: ['WebGL / 3D / particles', 'Custom shaders', 'Interaction scenario', 'Fallbacks and optimization'] },
       ],
       choose: 'Choose',
     },
@@ -341,7 +341,7 @@ const en = {
     },
   ],
   queries: {
-    price: { q: 'How much does it cost?', a: 'From [___]. The price is the size of the universe you order.', sub: 'We name the exact figure after a short talk about the task.' },
+    price: { q: 'How much does it cost?', a: 'From $250. The price is the size of the universe you order.', sub: 'We name the exact figure after a short talk about the task.' },
     time: { q: 'How long does it take?', a: 'A landing page — [7–14 days]. Bigger worlds take longer.', sub: 'Deadlines are fixed before work starts.' },
     mobile: { q: 'Will it work on a phone?', a: 'Yes. Open this very site on your phone — and check.', sub: 'We design for the phone first, then for everything else.' },
     seo: { q: 'What about SEO?', a: 'All text is real HTML. Search engines see everything you see.', sub: 'Semantics, meta tags, Open Graph and speed are built in.' },
