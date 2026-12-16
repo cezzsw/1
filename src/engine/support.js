@@ -36,3 +36,33 @@ export function particleSide(mobile, support) {
   if (/nvidia|geforce|gtx|radeon|amd|apple m|apple gpu/.test(gpu)) return 1448;
   return hc >= 8 ? 768 : 640;
 }
+
+// Кроки регулятора частинок (сторона текстури; N = side²).
+export const PARTICLE_STEPS = {
+  desktop: [512, 724, 1024, 1448, 2048, 2560, 3200], // 262 тис. … 10,24 млн
+  mobile: [256, 362, 512, 724, 1024], // 65 тис. … 1 млн
+};
+
+// Старт: адреса (?particles=) → збережений вибір → 1 млн на десктопі (або менше, якщо слабка відеокарта).
+export function initialParticles(mobile, support) {
+  const steps = mobile ? PARTICLE_STEPS.mobile : PARTICLE_STEPS.desktop;
+  const q = Number(new URLSearchParams(window.location.search).get('particles'));
+  if (q >= 64 && q <= 3200) return { side: Math.round(q), manual: true };
+  let saved = 0;
+  try {
+    saved = Number(localStorage.getItem(mobile ? 'qs-particles-m' : 'qs-particles'));
+  } catch {
+    /* приватний режим */
+  }
+  if (steps.includes(saved)) return { side: saved, manual: true };
+  const auto = particleSide(mobile, support);
+  return { side: mobile ? auto : Math.min(auto, 1024), manual: false };
+}
+
+export function saveParticles(mobile, side) {
+  try {
+    localStorage.setItem(mobile ? 'qs-particles-m' : 'qs-particles', String(side));
+  } catch {
+    /* приватний режим */
+  }
+}

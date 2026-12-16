@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONTENT, SCENE_KEYS, CASES, TECHS, STUDIO } from './content.js';
 import { Projector, getBox, getLayout, hitTest, sceneLinks, sceneAxons, serviceAccent, rootLines, entangledLines, ID } from './engine/shapes.js';
-import { webglSupport, isMobileDevice } from './engine/support.js';
+import { webglSupport, isMobileDevice, initialParticles, saveParticles, particleSide, PARTICLE_STEPS } from './engine/support.js';
 import { Hud } from './components/Hud.jsx';
 import { sound } from './engine/audio.js';
 import { quantum } from './components/text.jsx';
@@ -12,7 +12,7 @@ import { FallbackCanvas } from './components/Fallback.jsx';
 
 const pad = (n) => String(n).padStart(2, '0');
 const inset = (mobile, collapsed) => (mobile ? { left: 12, right: 12, top: 84, bottom: 150 } : { left: collapsed ? 70 : 290, right: 70, top: 86, bottom: 96 });
-const N_DESKTOP = 512 * 512;
+const N_DESKTOP = 1024 * 1024;
 const N_MOBILE = 256 * 256;
 
 export default function App() {
@@ -53,6 +53,10 @@ export default function App() {
   const lockRef = useRef(0);
   const prevSceneRef = useRef(0);
   const [engineN, setEngineN] = useState(0);
+  // Регулятор частинок: кроки, поточне значення, рекомендоване для пристрою, чи йде перебудова.
+  const [pDial, setPDial] = useState(null);
+  const pReq = useRef(0);
+  const mobDev = useRef(false);
   const N = engineN || (mobile ? N_MOBILE : N_DESKTOP);
 
   const layouts = useMemo(() => [0, 1, 2, 3, 4, 5, 6].map((i) => getLayout(i, box, caseMode)), [box, caseMode]);
@@ -149,7 +153,14 @@ export default function App() {
       const { Engine } = await import('./engine/Engine.js');
       if (disposed) return;
       setProgress(0.38);
-      const eng = new Engine({ canvas: canvasRef.current, mobile: mob, projector, support });
+      mobDev.current = mob;
+      const start = initialParticles(mob, support);
+      const steps = mob ? PARTICLE_STEPS.mobile : PARTICLE_STEPS.desktop;
+      // Рекомендоване — найбільший крок, що не перевищує можливості пристрою.
+      const rec = particleSide(mob, support);
+      const recStep = steps.filter((s) => s <= rec).pop() || steps[0];
+      setEngineN(start.side * start.side);
+      const eng = new Engine({ canvas: canvasRef.current, mobile: mob, projector, support, side: start.side, manual: start.manual });
       eng.box = box0;
       await eng.init((p) => !disposed && setProgress(0.38 + p * 0.62));
       if (disposed) return eng.dispose();
@@ -157,6 +168,7 @@ export default function App() {
       engineRef.current = eng;
       setMode('webgl');
       setEngineN(eng.N);
+      setPDial({ steps, side: eng.size, rec: recStep, busy: false });
       setEngineReady(true);
       setTimeout(() => setLoaded(true), 450);
       const rest = SCENE_KEYS.map((_, i) => `scene:${i}`).concat(['q:price', 'q:time', 'q:mobile', 'q:seo', 'q:support', 'cases:industry', 'cases:year', 'cases:type']);
@@ -177,6 +189,19 @@ export default function App() {
       setEngineReady(false);
     };
   }, [projector]);
+
+  const changeParticles = useCallback(async (side) => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    const req = ++pReq.current;
+    setPDial((d) => d && { ...d, side, busy: true });
+    saveParticles(mobDev.current, side);
+    const n = await eng.setParticleSide(side, true);
+    if (req !== pReq.current) return;
+    setEngineN(n);
+    setPDial((d) => d && { ...d, side: eng.size, busy: false });
+  }, []);
+  const particlesProp = useMemo(() => (pDial ? { ...pDial, onChange: changeParticles } : null), [pDial, changeParticles]);
 
   // ---------- Розміри ----------
   useEffect(() => {
@@ -556,6 +581,7 @@ export default function App() {
         setTip={setTipOverride}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
+        particles={particlesProp}
       />
       <Telemetry T={T} scene={scene} go={go} engineRef={engineRef} N={mode === 'fallback' ? 0 : N} query={query} />
       <CtaHist T={T} go={go} energyRef={energyRef} />

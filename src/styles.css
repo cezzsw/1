@@ -2290,3 +2290,24 @@ button {
     padding: 8px 12px;
   }
 }
+
+/* ---------- Регулятор частинок ---------- */
+.ph-val.is-busy {
+  color: var(--accent);
+  animation: dial-blink 0.9s steps(2) infinite;
+}
+.range.is-heavy {
+  background: linear-gradient(90deg, var(--accent) 0 calc(var(--v) * 100%), rgba(255, 255, 255, 0.18) calc(var(--v) * 100%)) center / 100% 1px no-repeat;
+}
+.dial-note {
+  margin: 8px 0 0;
+  font-size: 9px;
+  line-height: 1.5;
+  color: var(--t-40);
+}
+.dial-note.is-heavy {
+  color: var(--accent);
+}
+@keyframes dial-blink {
+  50% { opacity: 0.35; }
+}

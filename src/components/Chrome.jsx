@@ -1,5 +1,5 @@
 // Інтерфейс-прилад: панель керування, телеметрія, кнопка проєкту з гістограмою, іконки, індикатори.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { QUERY_KEYS, STUDIO } from '../content.js';
 import { SceneIcons, QueryIcons, SoundIcon, FullIcon, CalmIcon, MenuIcon, CloseIcon } from './Icons.jsx';
 import { QuantumText } from './text.jsx';
@@ -18,8 +18,58 @@ function Switch({ label, on, onChange }) {
   );
 }
 
+// 262 тис. / 1 млн / 10,2 млн
+const fmtShort = (n, ui) => (n >= 1e6 ? `${(Math.round(n / 1e5) / 10).toString().replace('.', ',')} ${ui.mega}` : `${Math.round(n / 1000)} ${ui.kilo}`);
+
+// Регулятор частинок: тягнеш — бачиш число; відпускаєш — поле перебудовується.
+function ParticleDial({ ui, p }) {
+  const { steps, side, rec, busy, onChange } = p;
+  const at = Math.max(0, steps.indexOf(side));
+  const [idx, setIdx] = useState(at);
+  useEffect(() => setIdx(at), [at]);
+  const want = steps[idx];
+  const commit = () => {
+    if (steps[idx] !== side) onChange(steps[idx]);
+  };
+  useEffect(() => {
+    if (steps[idx] === side) return;
+    const t = setTimeout(commit, 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idx]);
+  const n = want * want;
+  return (
+    <section className="panel-sec">
+      <h3 className="ph">
+        {ui.dial} <span className={`ph-val ${busy ? 'is-busy' : ''}`}>{busy ? ui.rebuilding : fmtInt(n)}</span>
+      </h3>
+      <div className="range-labels mono">
+        <span>{fmtShort(steps[0] * steps[0], ui)}</span>
+        <span>{fmtShort(steps[steps.length - 1] * steps[steps.length - 1], ui)}</span>
+      </div>
+      <input
+        type="range"
+        min="0"
+        max={steps.length - 1}
+        step="1"
+        value={idx}
+        aria-label={ui.dial}
+        aria-valuetext={fmtInt(n)}
+        onChange={(e) => setIdx(Number(e.target.value))}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        className={`range ${want > rec ? 'is-heavy' : ''}`}
+        style={{ '--v': idx / (steps.length - 1) }}
+      />
+      <p className={`dial-note mono ${want > rec ? 'is-heavy' : ''}`}>
+        {want > rec ? ui.heavy : `${ui.recommended}: ${fmtInt(rec * rec)}`}
+      </p>
+    </section>
+  );
+}
+
 export function Panel(props) {
-  const { T, scene, go, reality, setReality, labelsOn, setLabelsOn, linksOn, setLinksOn, query, setQuery, collapsed, setCollapsed, hint, onTouch, setTip, mobileOpen, setMobileOpen } = props;
+  const { T, scene, go, reality, setReality, particles, labelsOn, setLabelsOn, linksOn, setLinksOn, query, setQuery, collapsed, setCollapsed, hint, onTouch, setTip, mobileOpen, setMobileOpen } = props;
   const ui = T.ui;
   return (
     <>
@@ -57,6 +107,8 @@ export function Panel(props) {
             style={{ '--v': reality }}
           />
         </section>
+
+        {particles && particles.steps ? <ParticleDial ui={ui} p={particles} /> : null}
 
         <section className="panel-sec">
           <h3 className="ph">

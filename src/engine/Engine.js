@@ -17,22 +17,16 @@ function hsv(h, s, v) {
 }
 
 export class Engine {
-  constructor({ canvas, mobile, projector, support }) {
+  constructor({ canvas, mobile, projector, support, side, manual = false }) {
     this.canvas = canvas;
     this.mobile = mobile;
     this.projector = projector;
     this.support = support;
-    this.size = particleSide(mobile, support);
-    this.N = this.size * this.size;
     // Еталон яскравості: попередня версія (262 144 / 65 536 частинок) — більше частинок = тонші й тьмяніші.
     this.nRef = mobile ? 65536 : 262144;
-    this.sizeK = Math.min(1.25, Math.max(0.8, Math.pow(this.nRef / this.N, 0.25)));
-    // Кожна форма на мільйонах частинок — десятки МБ відеопам'яті: тримаємо менше.
-    this.cacheMax = this.N > 5e6 ? 4 : this.N > 1.5e6 ? 8 : this.N > 600000 ? 10 : 16;
-    this.quality = 0;
-    this.drawFrac = 1;
-    this.lowFps = 0;
-    this.qualityWait = 4;
+    this.size = side || particleSide(mobile, support);
+    this.manual = manual;
+    this.applySizeParams();
     this.cache = new Map();
     this.pending = new Map();
     this.reqId = 0;
@@ -64,6 +58,75 @@ export class Engine {
     this.onVisibility = this.onVisibility.bind(this);
   }
 
+  // Похідні від кількості частинок: розмір точки, кеш форм, скидання адаптивної якості.
+  applySizeParams() {
+    this.N = this.size * this.size;
+    this.sizeK = Math.min(1.25, Math.max(0.8, Math.pow(this.nRef / this.N, 0.25)));
+    // Кожна форма на мільйонах частинок — десятки МБ відеопам'яті: тримаємо менше.
+    this.cacheMax = this.N > 5e6 ? 4 : this.N > 1.5e6 ? 8 : this.N > 600000 ? 10 : 16;
+    this.quality = 0;
+    this.drawFrac = 1;
+    this.lowFps = 0;
+    this.qualityWait = 4;
+  }
+
+  // GPGPU-поле: дві змінні (швидкість, позиція) з пінг-понгом. init — стартові позиції (або точка в центрі).
+  buildField(init) {
+    const S = this.size, N = this.N;
+    const gpu = new GPUComputationRenderer(S, S, this.renderer);
+    if (!this.support.float) gpu.setDataType(THREE.HalfFloatType);
+    const pos0 = gpu.createTexture();
+    const vel0 = gpu.createTexture();
+    const pd = pos0.image.data;
+    for (let i = 0; i < N; i++) {
+      const o = i * 4;
+      if (init) {
+        pd[o] = init[o] + (Math.random() - 0.5) * 0.5;
+        pd[o + 1] = init[o + 1] + (Math.random() - 0.5) * 0.5;
+        pd[o + 2] = init[o + 2];
+        pd[o + 3] = 0.6;
+      } else {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * 0.03;
+        pd[o] = Math.cos(a) * r;
+        pd[o + 1] = Math.sin(a) * r;
+        pd[o + 2] = 0;
+        pd[o + 3] = 0.9;
+      }
+    }
+    this.velVar = gpu.addVariable('textureVelocity', velocityShader, vel0);
+    this.posVar = gpu.addVariable('texturePosition', positionShader, pos0);
+    gpu.setVariableDependencies(this.velVar, [this.posVar, this.velVar]);
+    gpu.setVariableDependencies(this.posVar, [this.posVar, this.velVar]);
+    Object.assign(this.velVar.material.uniforms, this.U);
+    Object.assign(this.posVar.material.uniforms, this.U);
+    const err = gpu.init();
+    if (err) throw new Error(err);
+    this.gpu = gpu;
+  }
+
+  // Порядок малювання перемішаний: будь-яка частка точок — рівномірна вибірка (для адаптивної якості).
+  makePointsGeometry() {
+    const S = this.size, N = this.N;
+    const order = new Uint32Array(N);
+    for (let i = 0; i < N; i++) order[i] = i;
+    for (let i = N - 1; i > 0; i--) {
+      const j = (Math.random() * (i + 1)) | 0;
+      const t = order[i]; order[i] = order[j]; order[j] = t;
+    }
+    const ref = new Float32Array(N * 2);
+    for (let k = 0; k < N; k++) {
+      const i = order[k];
+      ref[k * 2] = ((i % S) + 0.5) / S;
+      ref[k * 2 + 1] = (Math.floor(i / S) + 0.5) / S;
+    }
+    const geo = new THREE.BufferGeometry();
+    // Позиції беруться з текстури; атрибут — лише лічильник вершин (1 float замість 3 — мінус десятки МБ).
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N), 1));
+    geo.setAttribute('ref', new THREE.BufferAttribute(ref, 2));
+    return geo;
+  }
+
   async init(progress = () => {}) {
     // Кадр або 60 мс — у фоновій вкладці rAF заморожується, завантаження не має зависати.
     const step = () => new Promise((r) => { requestAnimationFrame(() => r()); setTimeout(r, 60); });
@@ -83,26 +146,8 @@ export class Engine {
     await step();
 
     // --- GPGPU ---
-    const S = this.size;
-    const gpu = new GPUComputationRenderer(S, S, renderer);
-    if (!this.support.float) gpu.setDataType(THREE.HalfFloatType);
-    const pos0 = gpu.createTexture();
-    const vel0 = gpu.createTexture();
-    const pd = pos0.image.data;
-    for (let i = 0; i < this.N; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * 0.03;
-      pd[i * 4] = Math.cos(a) * r;
-      pd[i * 4 + 1] = Math.sin(a) * r;
-      pd[i * 4 + 2] = 0;
-      pd[i * 4 + 3] = 0.9;
-    }
-    this.velVar = gpu.addVariable('textureVelocity', velocityShader, vel0);
-    this.posVar = gpu.addVariable('texturePosition', positionShader, pos0);
-    gpu.setVariableDependencies(this.velVar, [this.posVar, this.velVar]);
-    gpu.setVariableDependencies(this.posVar, [this.posVar, this.velVar]);
-
-    const empty = new THREE.DataTexture(new Float32Array(this.N * 4), S, S, THREE.RGBAFormat, THREE.FloatType);
+    this.dpr0 = dpr;
+    const empty = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType);
     empty.needsUpdate = true;
     this.hlTex = new THREE.DataTexture(new Float32Array(64 * 4), 64, 1, THREE.RGBAFormat, THREE.FloatType);
     this.hlTex.needsUpdate = true;
@@ -127,11 +172,7 @@ export class Engine {
       uBox: { value: new THREE.Vector2(10, 6) },
       uSpin: { value: 0 },
     });
-    Object.assign(this.velVar.material.uniforms, U);
-    Object.assign(this.posVar.material.uniforms, U);
-    const err = gpu.init();
-    if (err) throw new Error(err);
-    this.gpu = gpu;
+    this.buildField(null);
     progress(0.62);
     await step();
 
@@ -179,23 +220,7 @@ export class Engine {
     this.scene.add(this.deep);
 
     // --- Точки ---
-    const geo = new THREE.BufferGeometry();
-    // Порядок малювання перемішаний: будь-яка частка точок — рівномірна вибірка (для адаптивної якості).
-    const order = new Uint32Array(this.N);
-    for (let i = 0; i < this.N; i++) order[i] = i;
-    for (let i = this.N - 1; i > 0; i--) {
-      const j = (Math.random() * (i + 1)) | 0;
-      const t = order[i]; order[i] = order[j]; order[j] = t;
-    }
-    const ref = new Float32Array(this.N * 2);
-    for (let k = 0; k < this.N; k++) {
-      const i = order[k];
-      ref[k * 2] = ((i % S) + 0.5) / S;
-      ref[k * 2 + 1] = (Math.floor(i / S) + 0.5) / S;
-    }
-    // Позиції беруться з текстури; атрибут — лише лічильник вершин (1 float замість 3 — мінус десятки МБ).
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.N), 1));
-    geo.setAttribute('ref', new THREE.BufferAttribute(ref, 2));
+    const geo = this.makePointsGeometry();
     this.pointsMat = new THREE.ShaderMaterial({
       vertexShader: pointsVertex,
       fragmentShader: pointsFragment,
@@ -461,6 +486,8 @@ export class Engine {
     if (!p) return;
     this.pending.delete(id);
     if (p.boxSig !== this.boxSig()) return p.reject(new Error('stale'));
+    if (p.raw) return p.resolve(data);
+    if (p.N !== this.N) return p.reject(new Error('stale'));
     const tex = new THREE.DataTexture(data, this.size, this.size, THREE.RGBAFormat, THREE.FloatType);
     tex.needsUpdate = true;
     // На великих полях копія в пам'яті JS не потрібна після завантаження у відеокарту.
@@ -487,23 +514,84 @@ export class Engine {
       this.cache.set(key, t);
       return Promise.resolve(t);
     }
-    for (const p of this.pending.values()) if (p.key === key && p.boxSig === this.boxSig()) return p.promise;
+    for (const p of this.pending.values()) if (!p.raw && p.key === key && p.N === this.N && p.boxSig === this.boxSig()) return p.promise;
     const id = ++this.reqId;
     let resolve, reject;
     const promise = new Promise((a, b) => { resolve = a; reject = b; });
-    this.pending.set(id, { key, resolve, reject, promise, boxSig: this.boxSig() });
+    this.pending.set(id, { key, resolve, reject, promise, boxSig: this.boxSig(), N: this.N });
     this.worker.postMessage({ id, key, N: this.N, box: this.box, opt: { hour: new Date().getHours() } });
     return promise;
   }
 
-  // Запікаємо решту форм у вільний час.
+  // Запікаємо решту форм у вільний час (новий виклик зупиняє попередній ланцюжок).
   prefetch(keys) {
+    this.prefetchKeys = keys;
+    const token = (this.prefetchToken = (this.prefetchToken || 0) + 1);
     let i = 0;
     const next = () => {
-      if (i >= keys.length) return;
+      if (i >= keys.length || token !== this.prefetchToken) return;
       this.getTexture(keys[i++]).then(next, next);
     };
     next();
+  }
+
+  // Форма для поля іншого розміру — сирі дані з воркера, без кешу.
+  requestRaw(key, N) {
+    const id = ++this.reqId;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { key, resolve, reject, raw: true, boxSig: this.boxSig(), N });
+      this.worker.postMessage({ id, key, N, box: this.box, opt: { hour: new Date().getHours() } });
+    }).catch(() => null);
+  }
+
+  // Регулятор частинок: нове поле рахується у воркері, поки старе живе; підміна за один кадр,
+  // і частинки «збираються» у поточну форму.
+  async setParticleSide(side, manual = true) {
+    if (!this.renderer) return this.N;
+    side = Math.round(side);
+    if (side === this.size) {
+      this.manual = manual;
+      return this.N;
+    }
+    const token = (this.rebuildToken = (this.rebuildToken || 0) + 1);
+    const key = this.wantedKey || this.currentKey || 'scene:0';
+    const data = await this.requestRaw(key, side * side);
+    if (token !== this.rebuildToken || !data) return this.N;
+    const oldGpu = this.gpu, oldVel = this.velVar, oldPos = this.posVar, oldGeo = this.points.geometry;
+    this.prefetchToken = (this.prefetchToken || 0) + 1;
+    this.cache.forEach((t) => t.dispose());
+    this.cache.clear();
+    for (const p of this.pending.values()) p.reject(new Error('stale'));
+    this.pending.clear();
+    this.size = side;
+    this.manual = manual;
+    this.applySizeParams();
+    this.buildField(data);
+    this.points.geometry = this.makePointsGeometry();
+    oldGeo.dispose();
+    oldGpu.dispose();
+    oldVel.material.dispose();
+    oldPos.material.dispose();
+    const tex = new THREE.DataTexture(data, side, side, THREE.RGBAFormat, THREE.FloatType);
+    tex.needsUpdate = true;
+    if (this.N > 1.5e6) tex.onUpdate = () => { tex.image.data = null; };
+    this.cache.set(key, tex);
+    this.U.uTarget.value = tex;
+    this.currentKey = key;
+    this.applyCenters(key);
+    // Нова кількість — повна якість знову, адаптивність перевірить заново.
+    this.dpr = this.dpr0;
+    this.renderer.setPixelRatio(this.dpr);
+    this.composer?.setPixelRatio(this.mobile ? Math.min(this.dpr, 1.5) : this.dpr);
+    this.pointsMat.uniforms.uSize.value = (this.mobile ? 2.3 : 1.7) * this.dpr * this.sizeK;
+    this.resize();
+    gsap.killTweensOf(this.chaos);
+    this.chaos.v = this.calm ? 0 : 0.55;
+    if (!this.calm) gsap.to(this.chaos, { v: 0, duration: 1.4, ease: 'power2.out' });
+    this.dirty = true;
+    if (this.wantedKey && this.wantedKey !== key) this.setTarget(this.wantedKey, { soft: true });
+    if (this.prefetchKeys) this.prefetch(this.prefetchKeys.filter((k) => k !== key));
+    return this.N;
   }
 
   applyCenters(key) {
@@ -857,7 +945,8 @@ export class Engine {
     if (this.calm || document.hidden) return;
     if (this.qualityWait > 0) { this.qualityWait -= 0.5; return; }
     this.lowFps = this.fps < 40 ? this.lowFps + 1 : 0;
-    if (this.lowFps < 6 || this.quality >= 4) return;
+    // Вибір користувача не «з'їдаємо»: вручну — лише роздільність, без прорідження точок.
+    if (this.lowFps < 6 || this.quality >= (this.manual ? 2 : 4)) return;
     this.lowFps = 0;
     this.qualityWait = 3;
     this.quality++;
